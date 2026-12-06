@@ -1,653 +1,520 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { Link } from "react-router-dom";
 import PhoneShowcase from "../components/PhoneShowcase";
-import { CopyButton } from "../components/ExplorerBits";
 import {
   AndroidIcon,
   AppleIcon,
   ArrowRightIcon,
   ArrowUpRightIcon,
   CheckIcon,
-  EyeIcon,
   LockIcon,
-  PhoneIcon,
-  TerminalIcon,
 } from "../components/Icons";
-import * as allocation from "../chain/allocation";
-import * as bank from "../chain/bank";
-import * as explorer from "../chain/explorer";
-import * as personhood from "../chain/personhood";
-import * as shielded from "../chain/shielded";
-import * as staking from "../chain/staking";
 import {
   APP_STORE_URL,
   DOCS_URL,
   EARTH_CHAIN_ID,
   GITHUB_URL,
   PLAY_STORE_URL,
-  RELEASES_URL,
-  UANML,
-  UERTH,
 } from "../chain/config";
-import { formatAmount } from "../utils/formatUtils";
+import {
+  formatApr,
+  formatCompactReserve,
+  useLiveNetwork,
+} from "../chain/liveStore";
 import styles from "./Home.module.css";
 
-const LENS_SCENARIOS = {
+const LENS = {
   claim: {
     label: "Daily ANML Claim",
     phone: [
-      { k: "Passport details", v: "Never sent · stays on phone", bright: true },
-      { k: "Identity secret", v: "Local keystore (encrypted)" },
-      { k: "Minted note", v: "+1.000000 ANML (shielded)", bright: true },
-      { k: "Transaction signer", v: "Unsigned · Noir ZK proof ✓" },
+      { k: "Passport data", v: "Never leaves your phone" },
+      { k: "Daily mint", v: "+1 ANML · shielded note" },
+      { k: "Proof", v: "Zero-knowledge membership ✓" },
     ],
     chain: [
-      { k: "Owner identity", v: "Hidden (ZK membership)", redacted: true },
-      { k: "Wallet address", v: "None (unsigned tx)", redacted: true },
-      { k: "Day nullifier", v: "0x8c3a…f19e (dedup only)" },
-      { k: "Sealed note ciphertext", v: "177 bytes · v2 amount-blind" },
+      { k: "Who claimed", v: "Hidden", dim: true },
+      { k: "Wallet address", v: "None (unsigned tx)", dim: true },
+      { k: "Day nullifier", v: "Prevents double-claim only" },
     ],
   },
   stake: {
     label: "Private Staking",
     phone: [
-      { k: "Stake note value", v: "850.00 ERTH → derth note", bright: true },
-      { k: "Your validator", v: "Known only to your wallet" },
-      { k: "Compounding yield", v: "Tracks epoch exchange rate", bright: true },
-      { k: "Unbonding payout", v: "Returns to fresh shielded note" },
+      { k: "Stake note", v: "ERTH → private derth note" },
+      { k: "Rewards", v: "Auto-compounding every epoch" },
+      { k: "Validator", v: "Known only to your phone" },
     ],
     chain: [
-      { k: "Delegator identity", v: "Hidden (stake tree proof)", redacted: true },
-      { k: "Individual stake size", v: "Encrypted inside note", redacted: true },
-      { k: "Validator total backing", v: "Public aggregate in book" },
-      { k: "Epoch derth rate", v: "Public & auditable by anyone" },
+      { k: "Delegator", v: "Hidden", dim: true },
+      { k: "Your stake size", v: "Encrypted inside note", dim: true },
+      { k: "Validator backing", v: "Public aggregate & live rate" },
     ],
   },
   vote: {
-    label: "Human Assembly Vote",
+    label: "Anonymous Vote",
     phone: [
-      { k: "Human eligibility", v: "Proven via identity tree root", bright: true },
-      { k: "Your ballot choice", v: "Yes on Proposal #1" },
-      { k: "Double-vote guard", v: "Ballot-scoped nullifier" },
-      { k: "Link to passport", v: "Cryptographically unlinked", bright: true },
+      { k: "Eligibility", v: "Proven from identity tree" },
+      { k: "Ballot", v: "Caretaker or chain proposal" },
+      { k: "Link to passport", v: "Cryptographically unlinked" },
     ],
     chain: [
-      { k: "Voter identity", v: "Hidden (anonymous proof)", redacted: true },
-      { k: "Wallet balance / stake", v: "Not exposed or required", redacted: true },
-      { k: "Assembly tally", v: "Public live count (+1 Yes)" },
-      { k: "Approval threshold", v: "2/3 human votes (constant)" },
+      { k: "Voter identity", v: "Hidden", dim: true },
+      { k: "Wallet balance", v: "Not exposed or required", dim: true },
+      { k: "Public tally", v: "Live, auditable by anyone" },
     ],
   },
 };
 
-const PEER_CMD = "earthd status --node https://rpc.erth.network:443";
-
 export default function Home() {
+  const net = useLiveNetwork();
   const [lens, setLens] = useState("claim");
-  const [live, setLive] = useState({
-    height: null,
-    humans: null,
-    caretakerVoters: null,
-    notes: null,
-    bonded: null,
-    anmlSupply: null,
-    gwWeight: null,
-  });
+  const activeLens = LENS[lens];
 
-  useEffect(() => {
-    let cancelled = false;
-    Promise.all([
-      explorer.latestBlock().catch(() => null),
-      personhood.registrationCount().catch(() => null),
-      personhood.caretakerVoterCount().catch(() => null),
-      shielded.tree().catch(() => null),
-      staking.totalBonded().catch(() => null),
-      bank.supplyOrNull(UANML).catch(() => null),
-      allocation.streamView(allocation.STREAM_GROUNDWORKS).catch(() => null),
-    ]).then(([block, humans, caretakerVoters, tree, bonded, anmlSupply, gw]) => {
-      if (cancelled) return;
-      setLive({
-        height: block?.height ?? null,
-        humans,
-        caretakerVoters,
-        notes: tree?.size ?? null,
-        bonded,
-        anmlSupply,
-        gwWeight: gw?.totalWeight ?? null,
-      });
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  const primaryPool = net.pools[0] ?? null;
+  const primaryPoolApr = primaryPool ? net.poolAprs[primaryPool.id] : null;
+  const primarySymbol = primaryPool
+    ? primaryPool.tokenDenom.replace(/^u/, "").toUpperCase()
+    : "ANML";
 
-  const activeLens = LENS_SCENARIOS[lens];
+  const openProposals = (net.proposals ?? []).filter(
+    (p) => p.status === "PROPOSAL_STATUS_VOTING_PERIOD",
+  ).length;
 
   return (
-    <div>
+    <div className={styles.page}>
       {/* Hero */}
       <section className={styles.hero}>
-        {/* Etched cartographic meridian lines — subtle Earth geometry */}
-        <svg className={styles.meridianBackdrop} viewBox="0 0 800 800" fill="none" aria-hidden="true">
-          <circle cx="440" cy="390" r="320" stroke="rgba(11,22,16,0.065)" strokeWidth="1" />
-          <circle cx="440" cy="390" r="245" stroke="rgba(0,130,45,0.08)" strokeWidth="1" strokeDasharray="4 6" />
-          <ellipse cx="440" cy="390" rx="165" ry="320" stroke="rgba(11,22,16,0.055)" strokeWidth="1" />
-          <ellipse cx="440" cy="390" rx="260" ry="320" stroke="rgba(11,22,16,0.045)" strokeWidth="1" />
-          <ellipse cx="440" cy="390" rx="320" ry="125" stroke="rgba(11,22,16,0.055)" strokeWidth="1" />
-          <ellipse cx="440" cy="390" rx="320" ry="225" stroke="rgba(11,22,16,0.04)" strokeWidth="1" />
-          <line x1="120" y1="390" x2="760" y2="390" stroke="rgba(0,130,45,0.09)" strokeWidth="1" />
-          <line x1="440" y1="70" x2="440" y2="710" stroke="rgba(11,22,16,0.055)" strokeWidth="1" />
-        </svg>
-
         <div className={`container ${styles.heroGrid}`}>
-          <div className="rise-in">
-            <div className={styles.statusPill}>
+          <div className={`${styles.heroCopy} rise-in`}>
+            <div className={styles.liveChip}>
               <span className="live-dot" />
-              <span>{EARTH_CHAIN_ID} mainnet</span>
-              <span className={styles.statusSep}>·</span>
-              {live.height ? (
-                <span className="mono tabular">Block #{live.height.toLocaleString()}</span>
-              ) : (
-                <span>Sovereign Cosmos L1</span>
+              <span>{EARTH_CHAIN_ID}</span>
+              {net.height && (
+                <>
+                  <span className={styles.dotSep}>·</span>
+                  <span className="mono tabular">
+                    Block #{net.height.toLocaleString()}
+                  </span>
+                </>
               )}
             </div>
 
             <h1 className={styles.heroTitle}>
-              People are private.{" "}
-              <span className={styles.heroAccent}>Power and public money</span>{" "}
-              <span className={styles.heroMuted}>are public.</span>
+              Money for humans.
+              <br />
+              <span className={styles.heroMuted}>Private by default.</span>
             </h1>
 
             <p className={styles.heroLead}>
-              Earth is a sovereign proof-of-personhood blockchain. Verify your ePassport on your phone in zero knowledge, keep balances and votes shielded, and audit every public fund live.
+              Claim free daily ANML with an on-device passport proof, earn
+              auto-compounding staking &amp; pool yield, and steer public
+              emissions — all in Earth Wallet.
             </p>
 
-            <div className={styles.heroActions}>
+            <div className={styles.heroCtas}>
               <a href="#get-app" className="btn btn-primary btn-lg">
-                <PhoneIcon size={17} />
                 Get Earth Wallet
               </a>
-              <Link to="/network" className="btn btn-secondary btn-lg">
-                Explore live network
+              <Link to="/earn" className="btn btn-dark btn-lg">
+                Explore Earn
                 <ArrowRightIcon size={16} />
               </Link>
             </div>
 
-            <div className={styles.heroChecks}>
-              <span className={styles.heroCheck}>
-                <CheckIcon size={15} className={styles.heroCheckIcon} />
-                On-device Noir ZK proofs
-              </span>
-              <span className={styles.heroCheck}>
-                <CheckIcon size={15} className={styles.heroCheckIcon} />
-                No KYC servers
-              </span>
-              <span className={styles.heroCheck}>
-                <CheckIcon size={15} className={styles.heroCheckIcon} />
-                Zero-tracking read-only web
-              </span>
+            <div className={styles.pulseRow}>
+              <Link to="/earn" className={styles.pulseItem}>
+                <span className={`${styles.pulseVal} ${styles.pulseGreen} tabular`}>
+                  {net.stakingApr != null ? `${formatApr(net.stakingApr)} APR` : "—"}
+                </span>
+                <span className={styles.pulseLabel}>Private staking</span>
+              </Link>
+              <Link to="/earn?tab=liquidity" className={styles.pulseItem}>
+                <span className={`${styles.pulseVal} tabular`}>
+                  {net.bestPoolApr != null ? `${formatApr(net.bestPoolApr)} APR` : "—"}
+                </span>
+                <span className={styles.pulseLabel}>ERTH / ANML pool</span>
+              </Link>
+              <Link to="/explorer/registrations" className={styles.pulseItem}>
+                <span className={`${styles.pulseVal} tabular`}>
+                  {net.humans != null ? net.humans.toLocaleString() : "—"}
+                </span>
+                <span className={styles.pulseLabel}>Verified humans</span>
+              </Link>
             </div>
           </div>
 
-          <PhoneShowcase />
-        </div>
-      </section>
-
-      {/* Live Telemetry Strip */}
-      <section className={styles.pulseSection} aria-label="Live chain metrics">
-        <div className="container">
-          <div className={styles.pulseGrid}>
-            <Link to="/explorer/registrations" className={styles.pulseCell}>
-              <span className={styles.pulseLabel}>Registered Humans</span>
-              <span className={styles.pulseValue}>
-                {live.humans !== null ? live.humans.toLocaleString() : "—"}
-              </span>
-              <span className={styles.pulseSub}>
-                Global map <ArrowRightIcon size={13} />
-              </span>
-            </Link>
-
-            <Link to="/explorer/shielded" className={styles.pulseCell}>
-              <span className={styles.pulseLabel}>Shielded Notes</span>
-              <span className={styles.pulseValue}>
-                {live.notes !== null ? live.notes.toLocaleString() : "—"}
-              </span>
-              <span className={styles.pulseSub}>
-                Pool turnstiles <ArrowRightIcon size={13} />
-              </span>
-            </Link>
-
-            <Link to="/network" className={styles.pulseCell}>
-              <span className={styles.pulseLabel}>Permanent Emission</span>
-              <span className={styles.pulseValue}>4 ERTH/s</span>
-              <span className={styles.pulseSub}>
-                1 · 1 · 1 · 1 constant <ArrowRightIcon size={13} />
-              </span>
-            </Link>
-
-            <Link to="/stake-erth" className={styles.pulseCell}>
-              <span className={styles.pulseLabel}>Bonded Stake</span>
-              <span className={styles.pulseValue}>
-                {live.bonded !== null ? formatAmount(live.bonded, UERTH) : "—"}
-              </span>
-              <span className={styles.pulseSub}>
-                ERTH staked <ArrowRightIcon size={13} />
-              </span>
-            </Link>
+          <div className={styles.heroPhone}>
+            <PhoneShowcase />
           </div>
         </div>
       </section>
 
-      {/* Architectural 2x2 Four Pillars Blueprint */}
+      {/* Four Equal Pillars — echoing the Four-Arc Earth icon */}
       <section className={styles.section}>
         <div className="container">
-          <div className={styles.sectionHeader}>
-            <span className="eyebrow">The Four Pillars · Compile-Time Constitutional Split</span>
-            <h2 className={styles.sectionTitle}>
-              Four quadrants. Funded equally. None can defund another.
-            </h2>
-            <p className={styles.sectionLead}>
-              Institutions fail when one quadrant starves the others. Earth crosses <strong>who decides</strong> (capital vs. persons) with <strong>who owns the claim</strong> (individual vs. collective) and locks every quadrant at <strong>1 ERTH/sec</strong>.
-            </p>
+          <div className={styles.sectionHead}>
+            <div className={styles.sectionHeadLeft}>
+              <h2 className={styles.sectionTitle}>Four equal pillars.</h2>
+              <p className={styles.sectionLead}>
+                Every second, new ERTH splits equally four ways — hard-coded into the protocol, inspectable live.
+              </p>
+            </div>
+            <Link to="/govern" className="btn btn-secondary btn-sm">
+              View live allocations <ArrowRightIcon size={14} />
+            </Link>
           </div>
 
-          <div className={styles.blueprintFrame}>
-            <div className={styles.axisTopBar}>
-              <div className={styles.axisCorner}>Axes</div>
-              <div className={styles.axisColLabel}>
-                <span>Individual Claim</span>
-                <span className={styles.axisColHint}>Paid by rule · no vote needed</span>
+          <div className={styles.pillarGrid}>
+            <Link to="/anml" className={styles.pillarCard}>
+              <div className={styles.pillarTop}>
+                <span className={styles.pillarPct}>25%</span>
+                <span className={styles.pillarBadge}>Free daily claim</span>
               </div>
-              <div className={styles.axisColLabel}>
-                <span>Collective Claim</span>
-                <span className={styles.axisColHint}>Steered continuously by voters</span>
+              <h3 className={styles.pillarName}>People</h3>
+              <p className={styles.pillarDesc}>
+                Verify your passport locally on your phone and claim free daily ANML as a private shielded note.
+              </p>
+              <div className={styles.pillarMeta}>
+                {net.humans != null
+                  ? `${net.humans.toLocaleString()} verified ${net.humans === 1 ? "human" : "humans"}`
+                  : "On-device ZK proof"}
               </div>
-            </div>
+            </Link>
 
-            <div className={styles.blueprintBody}>
-              {/* Central 4 ERTH/s medallion */}
-              <div className={styles.centerHub} aria-hidden="true">
-                <span className={styles.centerHubNum}>4</span>
-                <span className={styles.centerHubUnit}>ERTH / s</span>
-              </div>
-
-              {/* Row 1: Capital decides */}
-              <div className={styles.axisRowRail}>
-                <span className={styles.axisRowText}>Capital Decides</span>
-              </div>
-
-              <Link to="/stake-erth" className={styles.quadrant}>
-                <div className={styles.quadTop}>
-                  <span className={styles.quadRate}>1 ERTH / sec</span>
-                  <span className={styles.quadLiveStat}>
-                    {live.bonded ? `${formatAmount(live.bonded, UERTH)} ERTH bonded` : "Base staking"}
-                  </span>
-                </div>
-                <h3 className={styles.quadTitle}>Investor</h3>
-                <p className={styles.quadDesc}>
-                  Staking rewards accrue automatically to bonded ERTH and compound every epoch into shielded stake notes (<span className="mono">derth</span>), without revealing who holds them.
-                </p>
-                <span className={styles.quadLink}>
-                  Inspect validators &amp; rates <ArrowRightIcon size={14} />
+            <Link to="/earn" className={styles.pillarCard}>
+              <div className={styles.pillarTop}>
+                <span className={styles.pillarPct}>25%</span>
+                <span className={`${styles.pillarBadge} ${styles.pillarBadgeGreen}`}>
+                  {net.stakingApr != null ? `Up to ${formatApr(net.stakingApr)} APR` : "Auto-compounding"}
                 </span>
-              </Link>
-
-              <Link to="/groundworks-fund" className={`${styles.quadrant} ${styles.quadrantRight}`}>
-                <div className={styles.quadTop}>
-                  <span className={styles.quadRate}>1 ERTH / sec</span>
-                  <span className={styles.quadLiveStat}>
-                    {live.gwWeight ? `${formatAmount(live.gwWeight, UERTH)} ERTH voting` : "Stake-weighted"}
-                  </span>
-                </div>
-                <h3 className={styles.quadTitle}>Groundworks</h3>
-                <p className={styles.quadDesc}>
-                  Bonded stake continuously directs a shared infrastructure &amp; liquidity budget—while the human Assembly retains the sole power to remove a captured option.
-                </p>
-                <span className={styles.quadLink}>
-                  Inspect Groundworks slate <ArrowRightIcon size={14} />
-                </span>
-              </Link>
-
-              {/* Row 2: Persons decide */}
-              <div className={`${styles.axisRowRail} ${styles.axisRowRailLast}`}>
-                <span className={`${styles.axisRowText} ${styles.axisRowPersons}`}>Persons Decide</span>
               </div>
+              <h3 className={styles.pillarName}>Private Staking</h3>
+              <p className={styles.pillarDesc}>
+                Delegate ERTH privately to secure the chain. Rewards compound automatically into your validator rate.
+              </p>
+              <div className={styles.pillarMeta}>
+                {net.bonded != null
+                  ? `${formatCompactReserve(net.bonded)} ERTH bonded`
+                  : "Private derth notes"}
+              </div>
+            </Link>
 
-              <Link to="/anml" className={`${styles.quadrant} ${styles.quadrantBottom}`}>
-                <div className={styles.quadTop}>
-                  <span className={styles.quadRate}>1 ERTH / sec</span>
-                  <span className={styles.quadLiveStat}>
-                    {live.anmlSupply ? `${formatAmount(live.anmlSupply, UANML)} ANML supply` : "1 ANML / day"}
-                  </span>
-                </div>
-                <h3 className={styles.quadTitle}>Individual</h3>
-                <p className={styles.quadDesc}>
-                  Every verified human can mint 1 shielded ANML per day. This stream continuously buys ANML on the built-in AMM and burns it, backing universal daily issuance.
-                </p>
-                <span className={styles.quadLink}>
-                  Inspect ANML &amp; buyback <ArrowRightIcon size={14} />
-                </span>
-              </Link>
+            <Link to="/govern?tab=caretaker" className={styles.pillarCard}>
+              <div className={styles.pillarTop}>
+                <span className={styles.pillarPct}>25%</span>
+                <span className={styles.pillarBadge}>1 person · 1 vote</span>
+              </div>
+              <h3 className={styles.pillarName}>Caretaker Fund</h3>
+              <p className={styles.pillarDesc}>
+                Directed anonymously by verified humans — every person has equal voice regardless of wealth.
+              </p>
+              <div className={styles.pillarMeta}>
+                {net.caretaker?.options?.length
+                  ? `${net.caretaker.options.filter((o) => !o.removed).length} active ${net.caretaker.options.filter((o) => !o.removed).length === 1 ? "recipient" : "recipients"}`
+                  : "Human-directed stream"}
+              </div>
+            </Link>
 
-              <Link to="/caretaker-fund" className={`${styles.quadrant} ${styles.quadrantRight} ${styles.quadrantBottom}`}>
-                <div className={styles.quadTop}>
-                  <span className={styles.quadRate}>1 ERTH / sec</span>
-                  <span className={styles.quadLiveStat}>
-                    {live.caretakerVoters != null ? `${live.caretakerVoters.toLocaleString()} active splits` : "1 human = 1 vote"}
-                  </span>
-                </div>
-                <h3 className={styles.quadTitle}>Caretaker</h3>
-                <p className={styles.quadDesc}>
-                  One verified human, one anonymous vote over a continuous commons. Buying ERTH gains zero Caretaker weight, and capital governance cannot reset this slate.
-                </p>
-                <span className={styles.quadLink}>
-                  Inspect Caretaker slate <ArrowRightIcon size={14} />
-                </span>
-              </Link>
-            </div>
-
-            <div className={styles.blueprintFooter}>
-              <span>
-                <strong>No parameter controls the split.</strong> Changing emission requires shipping a new binary and passing both stake and human Assembly governance.
-              </span>
-              <Link to="/governance" className="inline-link">
-                View bicameral governance →
-              </Link>
-            </div>
+            <Link to="/govern?tab=groundworks" className={styles.pillarCard}>
+              <div className={styles.pillarTop}>
+                <span className={styles.pillarPct}>25%</span>
+                <span className={styles.pillarBadge}>Directed by stake</span>
+              </div>
+              <h3 className={styles.pillarName}>Groundworks Fund</h3>
+              <p className={styles.pillarDesc}>
+                Directed by private stakers to fund deep liquidity pools, infrastructure, and ecosystem growth.
+              </p>
+              <div className={styles.pillarMeta}>
+                {net.groundworks?.options?.length
+                  ? `${net.groundworks.options.filter((o) => !o.removed).length} active ${net.groundworks.options.filter((o) => !o.removed).length === 1 ? "stream" : "streams"}`
+                  : "Stake-directed stream"}
+              </div>
+            </Link>
           </div>
         </div>
       </section>
 
-      {/* 3-Step On-Device Proof-of-Personhood */}
-      <section className={styles.sectionAlt}>
-        <div className="container">
-          <div className={styles.sectionHeader}>
-            <span className="eyebrow">On-Device Proof of Personhood</span>
-            <h2 className={styles.sectionTitle}>
-              Your passport already has a cryptographic signature. Prove it locally.
-            </h2>
-            <p className={styles.sectionLead}>
-              No biometric orbs, no selfie uploads, no identity vendors. Earth Wallet reads your ePassport chip over NFC and proves it right on your phone.
-            </p>
-          </div>
-
-          <div className={styles.stepsGrid}>
-            <div className={styles.stepCard}>
-              <div className={styles.stepVisual} aria-hidden="true">
-                <span className={styles.stepBadge}>01</span>
-                <svg width="160" height="72" viewBox="0 0 160 72" fill="none">
-                  <rect x="26" y="14" width="44" height="44" rx="7" stroke="#0b1610" strokeWidth="1.6" fill="#f8f8f5" />
-                  <circle cx="48" cy="31" r="8" stroke="#00822d" strokeWidth="1.5" />
-                  <line x1="38" y1="47" x2="58" y2="47" stroke="#62746a" strokeWidth="1.5" strokeLinecap="round" />
-                  <path d="M84 26c6 5 6 15 0 20" stroke="#00822d" strokeWidth="1.7" strokeLinecap="round" />
-                  <path d="M92 20c10 9 10 23 0 32" stroke="#00822d" strokeWidth="1.5" strokeOpacity="0.55" strokeLinecap="round" />
-                  <rect x="108" y="12" width="28" height="48" rx="6" stroke="#0b1610" strokeWidth="1.6" fill="#ffffff" />
-                  <line x1="118" y1="53" x2="126" y2="53" stroke="#00822d" strokeWidth="2" strokeLinecap="round" />
-                </svg>
-              </div>
-              <h3 className={styles.stepTitle}>Scan &amp; tap your passport</h3>
-              <p className={styles.stepBody}>
-                Scan the MRZ line and hold your phone against your passport&rsquo;s NFC chip. Your name, photo, date of birth, and document number never leave your device.
-              </p>
-            </div>
-
-            <div className={styles.stepCard}>
-              <div className={styles.stepVisual} aria-hidden="true">
-                <span className={styles.stepBadge}>02</span>
-                <svg width="170" height="72" viewBox="0 0 170 72" fill="none">
-                  <rect x="24" y="20" width="32" height="32" rx="7" stroke="#62746a" strokeWidth="1.4" strokeDasharray="3 3" />
-                  <line x1="56" y1="36" x2="72" y2="36" stroke="#00822d" strokeWidth="1.5" />
-                  <rect x="72" y="16" width="40" height="40" rx="10" fill="#e4fbea" stroke="#00822d" strokeWidth="1.7" />
-                  <path d="M85 36.5 90 41.5 100 31" stroke="#00822d" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                  <line x1="112" y1="36" x2="128" y2="36" stroke="#00822d" strokeWidth="1.5" />
-                  <rect x="128" y="22" width="22" height="28" rx="5" stroke="#0b1610" strokeWidth="1.5" fill="#ffffff" />
-                  <line x1="133" y1="31" x2="145" y2="31" stroke="#0b1610" strokeWidth="1.5" strokeLinecap="round" />
-                  <line x1="133" y1="37" x2="142" y2="37" stroke="#62746a" strokeWidth="1.5" strokeLinecap="round" />
-                  <line x1="133" y1="43" x2="145" y2="43" stroke="#62746a" strokeWidth="1.5" strokeLinecap="round" />
-                </svg>
-              </div>
-              <h3 className={styles.stepTitle}>Prove locally in zero knowledge</h3>
-              <p className={styles.stepBody}>
-                Earth Wallet runs a Noir zero-knowledge prover on your phone, verifying your passport against national CSCA trust anchors without exposing personal data.
-              </p>
-            </div>
-
-            <div className={styles.stepCard}>
-              <div className={styles.stepVisual} aria-hidden="true">
-                <span className={styles.stepBadge}>03</span>
-                <svg width="160" height="72" viewBox="0 0 160 72" fill="none">
-                  <circle cx="52" cy="36" r="19" fill="#e4fbea" stroke="#00822d" strokeWidth="1.6" />
-                  <text x="52" y="41" textAnchor="middle" fill="#00822d" fontSize="14" fontWeight="700" fontFamily="monospace">+1</text>
-                  <path d="M78 36h18" stroke="#62746a" strokeWidth="1.5" strokeDasharray="3 3" />
-                  <rect x="102" y="18" width="38" height="36" rx="9" fill="#08120d" />
-                  <path d="M121 28a4 4 0 0 0-4 4v2h8v-2a4 4 0 0 0-4-4Z" stroke="#22d170" strokeWidth="1.5" />
-                  <rect x="114" y="34" width="14" height="10" rx="2.5" stroke="#22d170" strokeWidth="1.5" />
-                </svg>
-              </div>
-              <h3 className={styles.stepTitle}>Claim, stake &amp; govern privately</h3>
-              <p className={styles.stepBody}>
-                New registrations receive a shielded gas note automatically. From there, claim 1 ANML daily, stake privately, claim a @handle, and vote anonymously.
-              </p>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Interactive Privacy Lens: Phone View vs Public Chain View */}
+      {/* Live Companion Pulse — mirrors Earn & Govern tabs */}
       <section className={styles.section}>
         <div className="container">
-          <div className={styles.sectionHeader}>
-            <span className="eyebrow">Interactive Privacy Boundary</span>
-            <h2 className={styles.sectionTitle}>
-              See what stays on your phone vs. what the public chain sees.
-            </h2>
-            <p className={styles.sectionLead}>
-              Toggle a real Earth action below to compare your local decrypted wallet state against the public ledger record anyone can inspect on this site.
-            </p>
+          <div className={styles.companionGrid}>
+            <div className={styles.companionCard}>
+              <div className={styles.companionHead}>
+                <div>
+                  <div className={styles.companionEyebrow}>Earn · Liquidity</div>
+                  <h3 className={styles.companionTitle}>Live Pools</h3>
+                </div>
+                <Link to="/earn?tab=liquidity" className="inline-link">
+                  Open Earn →
+                </Link>
+              </div>
+
+              {primaryPool ? (
+                <Link to="/earn?tab=liquidity" className={styles.poolPreviewRow}>
+                  <div className="pair-mark">
+                    <img src="/images/erth.png" alt="ERTH" />
+                    <img src="/images/anml.png" alt={primarySymbol} />
+                  </div>
+                  <div className={styles.poolPreviewInfo}>
+                    <div className={styles.poolPreviewName}>
+                      ERTH / {primarySymbol}
+                    </div>
+                    <div className={styles.poolPreviewSub}>
+                      {formatCompactReserve(primaryPool.erthReserve)} ERTH ·{" "}
+                      {formatCompactReserve(primaryPool.tokenReserve)} {primarySymbol}
+                    </div>
+                    {primaryPoolApr && (
+                      <div className={styles.poolPreviewTiny}>
+                        {formatApr(primaryPoolApr.fee)} fees ·{" "}
+                        {formatApr(primaryPoolApr.emission)} emissions
+                      </div>
+                    )}
+                  </div>
+                  <div className={styles.poolPreviewRight}>
+                    <span className={styles.poolAprVal}>
+                      {primaryPoolApr ? formatApr(primaryPoolApr.total) : "—"}
+                    </span>
+                    <span className={styles.poolAprLabel}>APR</span>
+                  </div>
+                </Link>
+              ) : (
+                <div className={styles.placeholderLine}>Reading live pools…</div>
+              )}
+
+              <div className={styles.companionFoot}>
+                <span>{net.swapFeePercent}% swap fee · half burned, half to LPs</span>
+                <Link to="/markets" className="inline-link">
+                  Swap quote calculator
+                </Link>
+              </div>
+            </div>
+
+            <div className={styles.companionCard}>
+              <div className={styles.companionHead}>
+                <div>
+                  <div className={styles.companionEyebrow}>Govern · Public Money</div>
+                  <h3 className={styles.companionTitle}>Live Governance</h3>
+                </div>
+                <Link to="/govern" className="inline-link">
+                  Open Govern →
+                </Link>
+              </div>
+
+              <div className={styles.govPreviewList}>
+                <Link to="/govern?tab=caretaker" className={styles.govPreviewRow}>
+                  <div>
+                    <div className={styles.govPreviewName}>Caretaker Fund</div>
+                    <div className={styles.govPreviewSub}>One person, one vote</div>
+                  </div>
+                  <span className={styles.govPreviewStatus}>
+                    {net.caretakerVoters != null
+                      ? `${net.caretakerVoters.toLocaleString()} ${net.caretakerVoters === 1 ? "voter" : "voters"}`
+                      : "Live stream"}
+                  </span>
+                </Link>
+
+                <Link to="/govern?tab=groundworks" className={styles.govPreviewRow}>
+                  <div>
+                    <div className={styles.govPreviewName}>Groundworks Fund</div>
+                    <div className={styles.govPreviewSub}>Directed by private stake</div>
+                  </div>
+                  <span className={styles.govPreviewStatus}>
+                    {net.lpOptionShare > 0
+                      ? `${Math.round(net.lpOptionShare * 100)}% to LP`
+                      : "Live stream"}
+                  </span>
+                </Link>
+
+                <Link to="/govern?tab=proposals" className={styles.govPreviewRow}>
+                  <div>
+                    <div className={styles.govPreviewName}>Chain Proposals</div>
+                    <div className={styles.govPreviewSub}>Upgrades &amp; parameters</div>
+                  </div>
+                  <span className={styles.govPreviewStatus}>
+                    {net.proposalsLoaded
+                      ? openProposals > 0
+                        ? `${openProposals} open`
+                        : `${net.proposals.length} closed`
+                      : "—"}
+                  </span>
+                </Link>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Privacy & Verifiability — Borderless Cash App inline tabs */}
+      <section className={styles.section}>
+        <div className="container">
+          <div className={styles.sectionHead}>
+            <div className={styles.sectionHeadLeft}>
+              <h2 className={styles.sectionTitle}>
+                Private to you.
+                <br />
+                Verifiable by all.
+              </h2>
+              <p className={styles.sectionLead}>
+                Zero-knowledge proofs keep your identity, balances, and votes hidden — while anyone can audit the protocol&apos;s totals and rules.
+              </p>
+            </div>
           </div>
 
-          <div className={styles.lensTabs} role="tablist" aria-label="Privacy boundary examples">
-            {Object.entries(LENS_SCENARIOS).map(([key, sc]) => (
+          <div className="tab-bar" role="tablist">
+            {Object.entries(LENS).map(([key, item]) => (
               <button
                 key={key}
                 type="button"
                 role="tab"
                 aria-selected={lens === key}
-                className={`${styles.lensTab} ${lens === key ? styles.lensTabActive : ""}`}
                 onClick={() => setLens(key)}
+                className={`tab-btn ${lens === key ? "tab-btn-active" : ""}`}
               >
-                {sc.label}
+                {item.label}
               </button>
             ))}
           </div>
 
           <div className={styles.lensGrid}>
-            <div className={styles.lensCardDark}>
-              <div className={styles.lensHeadDark}>
-                <span className={styles.lensHeadTitle}>
-                  <LockIcon size={17} />
-                  Your Phone (Earth Wallet)
-                </span>
-                <span className={styles.lensTagDark}>DECRYPTED LOCALLY</span>
+            <div className={styles.lensCardLight}>
+              <div className={styles.lensBadgeLight}>
+                <LockIcon size={14} /> What stays private
               </div>
               <div className={styles.lensRows}>
                 {activeLens.phone.map((r) => (
-                  <div key={r.k} className={styles.lensRowDark}>
-                    <span className={styles.lensKeyDark}>{r.k}</span>
-                    <span className={r.bright ? styles.lensValBright : styles.lensValDark}>
-                      {r.v}
-                    </span>
+                  <div key={r.k} className={styles.lensRow}>
+                    <span className={styles.lensKey}>{r.k}</span>
+                    <span className={styles.lensVal}>{r.v}</span>
                   </div>
                 ))}
               </div>
             </div>
 
-            <div className={styles.lensCardLight}>
-              <div className={styles.lensHeadLight}>
-                <span className={styles.lensHeadTitle}>
-                  <EyeIcon size={17} />
-                  Public Chain ({EARTH_CHAIN_ID})
-                </span>
-                <span className={styles.lensTagLight}>AUDITABLE BY ANYONE</span>
+            <div className={styles.lensCardDark}>
+              <div className={styles.lensBadgeDark}>
+                What the chain verifies
               </div>
               <div className={styles.lensRows}>
                 {activeLens.chain.map((r) => (
-                  <div key={r.k} className={styles.lensRowLight}>
-                    <span className={styles.lensKeyLight}>{r.k}</span>
-                    <span className={r.redacted ? styles.lensValRedacted : styles.lensValLight}>
+                  <div key={r.k} className={styles.lensRowDark}>
+                    <span className={styles.lensKeyDark}>{r.k}</span>
+                    <span
+                      className={`${styles.lensValDark} ${r.dim ? styles.lensRedacted : ""}`}
+                    >
                       {r.v}
                     </span>
                   </div>
                 ))}
               </div>
             </div>
-          </div>
-
-          <div className={styles.privacyFootnote}>
-            <span>Want the complete threat model—including what registration publishes and network metadata?</span>
-            <Link to="/privacy-policy" className="inline-link">
-              Read the plain-English privacy policy →
-            </Link>
           </div>
         </div>
       </section>
 
-      {/* Alpine Obsidian Get-App Monolith */}
-      <section id="get-app" className={styles.downloadSection}>
+      {/* Get Earth Wallet — Obsidian CTA */}
+      <section id="get-app" className={styles.ctaSection}>
         <div className="container">
-          <div className={styles.downloadCard}>
-            <svg className={styles.downloadRings} viewBox="0 0 500 500" fill="none" aria-hidden="true">
-              <circle cx="280" cy="220" r="210" stroke="rgba(255,255,255,0.22)" strokeWidth="1" />
-              <circle cx="280" cy="220" r="150" stroke="rgba(34,209,112,0.3)" strokeWidth="1" strokeDasharray="4 6" />
-              <circle cx="280" cy="220" r="90" stroke="rgba(255,255,255,0.18)" strokeWidth="1" />
-            </svg>
+          <div className={styles.ctaCard}>
+            <div className={styles.ctaLeft}>
+              <img
+                src="/images/app-icon.png"
+                alt="Earth Wallet"
+                className={styles.ctaAppIcon}
+              />
+              <h2 className={styles.ctaTitle}>Get Earth Wallet.</h2>
+              <p className={styles.ctaDesc}>
+                Self-custody for iOS and Android. Verify once with your
+                passport, claim free ANML every day, and earn privately.
+              </p>
 
-            <div className={styles.downloadInner}>
-              <div className={styles.downloadTop}>
-                <span className={styles.downloadEyebrow}>
-                  <PhoneIcon size={14} />
-                  Earth Wallet Mobile App
+              <div className={styles.ctaButtons}>
+                {APP_STORE_URL ? (
+                  <a
+                    href={APP_STORE_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn btn-primary btn-lg"
+                  >
+                    <AppleIcon size={18} />
+                    Download for iOS
+                  </a>
+                ) : (
+                  <a
+                    href="https://github.com/zenopie/earth-network-mobile/releases"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn btn-primary btn-lg"
+                  >
+                    <AppleIcon size={18} />
+                    iOS TestFlight / Releases
+                  </a>
+                )}
+
+                {PLAY_STORE_URL ? (
+                  <a
+                    href={PLAY_STORE_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn btn-light btn-lg"
+                  >
+                    <AndroidIcon size={18} />
+                    Download for Android
+                  </a>
+                ) : (
+                  <a
+                    href="https://github.com/zenopie/earth-network-mobile/releases"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn btn-outline-light btn-lg"
+                  >
+                    <AndroidIcon size={18} />
+                    Android APK / Releases
+                  </a>
+                )}
+              </div>
+
+              <div className={styles.ctaChecks}>
+                <span>
+                  <CheckIcon size={15} /> Zero-knowledge proofs on-device
                 </span>
-                <h2 className={styles.downloadTitle}>
-                  Your keys. Your passport. Your phone.
-                </h2>
-                <p className={styles.downloadLead}>
-                  Because every private transaction and passport proof is generated on device, Earth Wallet runs natively on Android and iOS. Use Earth&rsquo;s no-logs node—or connect directly to your own.
-                </p>
-              </div>
-
-              <div className={styles.platformGrid}>
-                <div className={styles.platformCard}>
-                  <div className={styles.platformHead}>
-                    <div className={styles.platformName}>
-                      <AndroidIcon size={22} />
-                      <span>Android</span>
-                    </div>
-                    <span className={styles.platformTag}>Native Kotlin</span>
-                  </div>
-                  <p className={styles.platformDesc}>
-                    NFC ePassport reader, on-device Barretenberg Noir prover, shielded ERTH &amp; ANML wallet, private staking, shielded swaps, and anonymous voting.
-                  </p>
-                  <div className={styles.platformActions}>
-                    <a
-                      href={PLAY_STORE_URL || `${DOCS_URL}/using-the-app`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="btn btn-light"
-                    >
-                      {PLAY_STORE_URL ? "Get on Google Play" : "Android Install Guide"}
-                      <ArrowUpRightIcon size={15} />
-                    </a>
-                    <a
-                      href={`${DOCS_URL}/registering`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="btn btn-outline-light"
-                    >
-                      Registration guide
-                    </a>
-                  </div>
-                </div>
-
-                <div className={styles.platformCard}>
-                  <div className={styles.platformHead}>
-                    <div className={styles.platformName}>
-                      <AppleIcon size={22} />
-                      <span>iOS</span>
-                    </div>
-                    <span className={styles.platformTag}>Native Swift</span>
-                  </div>
-                  <p className={styles.platformDesc}>
-                    Full privacy-core parity with Android—on-device NFC passport verification, local proving, private staking, handles, and custom node support.
-                  </p>
-                  <div className={styles.platformActions}>
-                    <a
-                      href={APP_STORE_URL || `${DOCS_URL}/using-the-app`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="btn btn-light"
-                    >
-                      {APP_STORE_URL ? "Download on App Store" : "iOS Setup Guide"}
-                      <ArrowUpRightIcon size={15} />
-                    </a>
-                    <a
-                      href={`${DOCS_URL}/privacy`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="btn btn-outline-light"
-                    >
-                      Privacy architecture
-                    </a>
-                  </div>
-                </div>
-              </div>
-
-              <div className={styles.devStrip}>
-                <div className={styles.devLeft}>
-                  <div className={styles.devIcon}>
-                    <TerminalIcon size={20} />
-                  </div>
-                  <div>
-                    <div className={styles.devTitle}>Run a validator or your own wallet node</div>
-                    <div className={styles.devSub}>
-                      Open-source Cosmos SDK chain. Verify the chain yourself or join {EARTH_CHAIN_ID}.
-                    </div>
-                  </div>
-                </div>
-                <div className={styles.devLinks}>
-                  <a
-                    href={`${DOCS_URL}/run-a-node/join`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="btn btn-outline-light btn-sm"
-                  >
-                    Join {EARTH_CHAIN_ID} <ArrowUpRightIcon size={14} />
-                  </a>
-                  <a
-                    href={RELEASES_URL}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="btn btn-outline-light btn-sm"
-                  >
-                    earthd releases <ArrowUpRightIcon size={14} />
-                  </a>
-                  <a
-                    href={GITHUB_URL}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="btn btn-outline-light btn-sm"
-                  >
-                    GitHub <ArrowUpRightIcon size={14} />
-                  </a>
-                </div>
-              </div>
-
-              <div className={styles.cmdBar}>
-                <span style={{ overflowX: "auto" }}>
-                  <span className={styles.cmdPrompt}>$</span>
-                  {PEER_CMD}
+                <span>
+                  <CheckIcon size={15} /> 100% open-source &amp; self-custodial
                 </span>
-                <CopyButton value={PEER_CMD} label="Copy" />
+                <span>
+                  <CheckIcon size={15} /> Read-only web explorer
+                </span>
+              </div>
+            </div>
+
+            <div className={styles.ctaRight}>
+              <div className={styles.ctaLinksBox}>
+                <div className={styles.ctaLinksLabel}>Inspect the network</div>
+                <Link to="/explorer" className={styles.ctaQuickLink}>
+                  <span>Block &amp; Tx Explorer</span>
+                  <ArrowRightIcon size={15} />
+                </Link>
+                <Link to="/handles" className={styles.ctaQuickLink}>
+                  <span>@Handle Directory</span>
+                  <ArrowRightIcon size={15} />
+                </Link>
+                <a
+                  href={DOCS_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={styles.ctaQuickLink}
+                >
+                  <span>Protocol Documentation</span>
+                  <ArrowUpRightIcon size={15} />
+                </a>
+                <a
+                  href={GITHUB_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={styles.ctaQuickLink}
+                >
+                  <span>Open-Source Chain</span>
+                  <ArrowUpRightIcon size={15} />
+                </a>
               </div>
             </div>
           </div>

@@ -1,21 +1,12 @@
 import React, { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import ErrorBoundary from "./ErrorBoundary";
-import { ArrowUpRightIcon, CloseIcon, MenuIcon, PhoneIcon } from "./Icons";
+import { ArrowUpRightIcon, CloseIcon, MenuIcon } from "./Icons";
 import { DOCS_URL, EARTH_CHAIN_ID, GITHUB_URL, RELEASES_URL } from "../chain/config";
 import styles from "./AppShell.module.css";
 
-const NETWORK_TABS = [
-  { to: "/network", label: "Overview" },
-  { to: "/anml", label: "ANML" },
-  { to: "/markets", label: "Markets" },
-  { to: "/stake-erth", label: "Staking" },
-  { to: "/governance", label: "Governance" },
-  { to: "/caretaker-fund", label: "Caretaker Fund" },
-  { to: "/groundworks-fund", label: "Groundworks Fund" },
-];
-
-const NETWORK_PATHS = new Set(NETWORK_TABS.map((t) => t.to));
+const EARN_PATHS = new Set(["/earn", "/markets", "/stake-erth", "/anml", "/network"]);
+const GOVERN_PATHS = new Set(["/govern", "/governance", "/caretaker-fund", "/groundworks-fund"]);
 
 export default function AppShell({ children }) {
   const { pathname, hash } = useLocation();
@@ -33,17 +24,17 @@ export default function AppShell({ children }) {
     window.scrollTo({ top: 0, behavior: "instant" });
   }, [pathname, hash]);
 
-  const inNetwork = NETWORK_PATHS.has(pathname);
-  const inExplorer = pathname.startsWith("/explorer");
+  const inEarn = EARN_PATHS.has(pathname);
+  const inGovern = GOVERN_PATHS.has(pathname);
+  const inExplorer = pathname.startsWith("/explorer") || pathname === "/handles";
 
   return (
     <div className={styles.shell}>
       <header className={styles.header}>
         <div className={`container ${styles.headerInner}`}>
           <Link to="/" className={styles.brand} aria-label="Earth Network home">
-            <img src="/images/logo.png" alt="" />
-            <span>Earth Network</span>
-            <span className={styles.brandTag}>{EARTH_CHAIN_ID}</span>
+            <img src="/images/app-icon.png" alt="" className={styles.brandIcon} />
+            <span>Earth</span>
           </Link>
 
           <nav className={styles.nav} aria-label="Primary">
@@ -54,10 +45,16 @@ export default function AppShell({ children }) {
               Home
             </Link>
             <Link
-              to="/network"
-              className={`${styles.navLink} ${inNetwork ? styles.navLinkActive : ""}`}
+              to="/earn"
+              className={`${styles.navLink} ${inEarn ? styles.navLinkActive : ""}`}
             >
-              Network
+              Earn
+            </Link>
+            <Link
+              to="/govern"
+              className={`${styles.navLink} ${inGovern ? styles.navLinkActive : ""}`}
+            >
+              Govern
             </Link>
             <Link
               to="/explorer"
@@ -65,25 +62,10 @@ export default function AppShell({ children }) {
             >
               Explorer
             </Link>
-            <Link
-              to="/handles"
-              className={`${styles.navLink} ${pathname === "/handles" ? styles.navLinkActive : ""}`}
-            >
-              Handles
-            </Link>
-            <a
-              href={DOCS_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className={styles.navLink}
-            >
-              Docs <ArrowUpRightIcon size={14} />
-            </a>
           </nav>
 
           <div className={styles.headerActions}>
             <Link to="/#get-app" className={`btn btn-primary btn-sm ${styles.desktopCta}`}>
-              <PhoneIcon size={15} />
               Get Earth Wallet
             </Link>
             <button
@@ -107,6 +89,18 @@ export default function AppShell({ children }) {
           Home
         </Link>
         <Link
+          to="/earn"
+          className={`${styles.mobileNavLink} ${inEarn ? styles.mobileNavLinkActive : ""}`}
+        >
+          Earn
+        </Link>
+        <Link
+          to="/govern"
+          className={`${styles.mobileNavLink} ${inGovern ? styles.mobileNavLinkActive : ""}`}
+        >
+          Govern
+        </Link>
+        <Link
           to="/explorer"
           className={`${styles.mobileNavLink} ${inExplorer ? styles.mobileNavLinkActive : ""}`}
         >
@@ -124,43 +118,15 @@ export default function AppShell({ children }) {
           rel="noopener noreferrer"
           className={styles.mobileNavLink}
         >
-          Documentation <ArrowUpRightIcon size={16} />
+          Docs <ArrowUpRightIcon size={16} />
         </a>
-
-        <div className={styles.mobileSectionLabel}>Live Network Data</div>
-        {NETWORK_TABS.map((t) => (
-          <Link
-            key={t.to}
-            to={t.to}
-            className={`${styles.mobileNavLink} ${pathname === t.to ? styles.mobileNavLinkActive : ""}`}
-          >
-            {t.label}
-          </Link>
-        ))}
 
         <div className={styles.mobileCtaWrap}>
           <Link to="/#get-app" className="btn btn-primary btn-lg" style={{ width: "100%" }}>
-            <PhoneIcon size={17} />
             Get Earth Wallet
           </Link>
         </div>
       </div>
-
-      {inNetwork && (
-        <nav className={styles.subnav} aria-label="Network sections">
-          <div className={`container ${styles.subnavInner}`}>
-            {NETWORK_TABS.map((t) => (
-              <Link
-                key={t.to}
-                to={t.to}
-                className={`${styles.subnavLink} ${pathname === t.to ? styles.subnavLinkActive : ""}`}
-              >
-                {t.label}
-              </Link>
-            ))}
-          </div>
-        </nav>
-      )}
 
       <main className={styles.main}>
         <ErrorBoundary key={pathname}>{children}</ErrorBoundary>
@@ -171,28 +137,25 @@ export default function AppShell({ children }) {
           <div className={styles.footerGrid}>
             <div>
               <Link to="/" className={styles.footerBrand}>
-                <img src="/images/logo.png" alt="" />
+                <img src="/images/app-icon.png" alt="" className={styles.footerIcon} />
                 <span>Earth Network</span>
               </Link>
               <p className={styles.footerTagline}>
-                People are private; power and public money are public. A sovereign proof-of-personhood blockchain built for humans and capital alike.
+                Money for humans. Private by default. Companion explorer and live network monitor for Earth Wallet.
               </p>
               <div className={styles.footerTrust}>
                 <span className="live-dot" />
-                <span>Read-only site · Zero cookies · Zero tracking</span>
+                <span>Read-only · Zero cookies · Zero tracking</span>
               </div>
             </div>
 
             <div>
-              <div className={styles.footerColTitle}>Network</div>
+              <div className={styles.footerColTitle}>Companion</div>
               <ul className={styles.footerLinks}>
-                <li><Link to="/network">Network Overview</Link></li>
+                <li><Link to="/earn">Earn · Stake &amp; Pools</Link></li>
+                <li><Link to="/govern">Govern · Streams &amp; Proposals</Link></li>
                 <li><Link to="/anml">ANML &amp; Personhood</Link></li>
-                <li><Link to="/markets">Markets &amp; Pools</Link></li>
-                <li><Link to="/stake-erth">Validators &amp; Staking</Link></li>
-                <li><Link to="/governance">Bicameral Governance</Link></li>
-                <li><Link to="/caretaker-fund">Caretaker Fund</Link></li>
-                <li><Link to="/groundworks-fund">Groundworks Fund</Link></li>
+                <li><Link to="/handles">Handle Directory</Link></li>
               </ul>
             </div>
 
@@ -202,24 +165,23 @@ export default function AppShell({ children }) {
                 <li><Link to="/explorer">Blocks &amp; Transactions</Link></li>
                 <li><Link to="/explorer/registrations">Global Registrations</Link></li>
                 <li><Link to="/explorer/shielded">Shielded Pool</Link></li>
-                <li><Link to="/explorer/validators">Validator Uptime</Link></li>
-                <li><Link to="/explorer/burns">ERTH &amp; ANML Burns</Link></li>
-                <li><Link to="/handles">Handle Directory</Link></li>
+                <li><Link to="/explorer/validators">Validators</Link></li>
+                <li><Link to="/explorer/burns">Burns</Link></li>
               </ul>
             </div>
 
             <div>
-              <div className={styles.footerColTitle}>Ecosystem</div>
+              <div className={styles.footerColTitle}>Earth Wallet</div>
               <ul className={styles.footerLinks}>
-                <li><Link to="/#get-app">Get Earth Wallet</Link></li>
+                <li><Link to="/#get-app">Download App</Link></li>
                 <li>
                   <a href={DOCS_URL} target="_blank" rel="noopener noreferrer">
-                    Documentation <ArrowUpRightIcon size={13} />
+                    Docs <ArrowUpRightIcon size={13} />
                   </a>
                 </li>
                 <li>
                   <a href={GITHUB_URL} target="_blank" rel="noopener noreferrer">
-                    Chain Source <ArrowUpRightIcon size={13} />
+                    Source Code <ArrowUpRightIcon size={13} />
                   </a>
                 </li>
                 <li>
@@ -233,8 +195,8 @@ export default function AppShell({ children }) {
           </div>
 
           <div className={styles.footerBottom}>
-            <span>Earth Network · Chain ID: {EARTH_CHAIN_ID}</span>
-            <span>No third-party scripts or fonts · All chain data read directly from public endpoints</span>
+            <span>Earth Network · {EARTH_CHAIN_ID}</span>
+            <span>All chain data read directly from public endpoints</span>
           </div>
         </div>
       </footer>

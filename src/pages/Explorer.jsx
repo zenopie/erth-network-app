@@ -12,7 +12,7 @@ const REFRESH_MS = 6000;
 export default function Explorer() {
   const [blocks, setBlocks] = useState([]);
   const [txs, setTxs] = useState([]);
-  const [monikers, setMonikers] = useState(new Map());
+  const [monikers, setMonikers] = useState({});
   const [humans, setHumans] = useState(null);
   const [notes, setNotes] = useState(null);
   const [error, setError] = useState("");
@@ -29,8 +29,8 @@ export default function Explorer() {
       if (cancelled) return;
       setBlocks(b);
       setError("");
-      const t = await explorer.recentTxs(10, b);
-      if (!cancelled) setTxs(t);
+      const res = await explorer.recentTxs(10, b);
+      if (!cancelled) setTxs(Array.isArray(res) ? res : (res?.txs ?? []));
     };
 
     load().catch((err) => !cancelled && setError(err.message));
@@ -123,7 +123,7 @@ export default function Explorer() {
                 </thead>
                 <tbody>
                   {blocks.map((b) => {
-                    const prop = monikers.get(b.proposer) || short(b.proposer, 10, 6);
+                    const prop = monikers[b.proposer] || short(b.proposer, 10, 6);
                     return (
                       <tr key={b.height}>
                         <td className="mono">

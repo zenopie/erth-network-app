@@ -4,17 +4,16 @@
   align-items: center;
   width: 100%;
   max-width: 440px;
-  background: var(--surface);
-  border: 1px solid var(--border-strong);
+  background: var(--bg-subtle);
+  border: 2px solid transparent;
   border-radius: var(--radius-pill);
-  padding: 4px 4px 4px 14px;
-  box-shadow: var(--shadow-xs);
-  transition: border-color 140ms ease, box-shadow 140ms ease;
+  padding: 4px 4px 4px 16px;
+  transition: background-color 140ms ease, border-color 140ms ease;
 }
 
 .searchForm:focus-within {
-  border-color: var(--sprout);
-  box-shadow: 0 0 0 3px rgba(0, 130, 45, 0.12);
+  background: var(--surface);
+  border-color: var(--ink);
 }
 
 .searchIcon {
@@ -57,19 +56,18 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 4px 9px;
+  padding: 5px 11px;
   border-radius: var(--radius-pill);
-  border: 1px solid var(--border-strong);
-  background: var(--surface);
-  color: var(--ink-secondary);
+  border: none;
+  background: var(--bg-subtle);
+  color: var(--ink);
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 600;
   cursor: pointer;
-  transition: background-color 130ms ease, color 130ms ease, border-color 130ms ease;
+  transition: background-color 130ms ease, color 130ms ease;
 }
 
 .copyBtn:hover {
   background: var(--sprout-tint);
-  color: var(--sprout);
-  border-color: var(--sprout-tint-border);
+  color: var(--sprout-ink);
 }

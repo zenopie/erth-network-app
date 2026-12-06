@@ -2,6 +2,8 @@ import React, { Suspense, lazy } from "react";
 import { BrowserRouter as Router, Navigate, Route, Routes } from "react-router-dom";
 import AppShell from "./components/AppShell";
 import Home from "./pages/Home";
+import Earn from "./pages/Earn";
+import GovernHub from "./pages/GovernHub";
 import Network from "./pages/Network";
 import Anml from "./pages/Anml";
 import Markets from "./pages/Markets";
@@ -29,6 +31,8 @@ export default function App() {
         <Suspense fallback={<div className="page-wrap empty-state">Loading…</div>}>
           <Routes>
             <Route path="/" element={<Home />} />
+            <Route path="/earn" element={<Earn />} />
+            <Route path="/govern" element={<GovernHub />} />
             <Route path="/network" element={<Network />} />
             <Route path="/anml" element={<Anml />} />
             <Route path="/markets" element={<Markets />} />

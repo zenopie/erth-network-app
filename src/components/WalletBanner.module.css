@@ -3,20 +3,19 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 16px;
-  padding: 18px 22px;
+  padding: 20px 24px;
   border-radius: var(--radius-lg);
-  background: linear-gradient(135deg, #f3fbf5 0%, #ffffff 70%);
-  border: 1px solid var(--sprout-tint-border);
-  margin-bottom: 24px;
+  background: var(--surface-card);
+  margin-top: 28px;
 }
 
 .iconWrap {
   width: 42px;
   height: 42px;
-  border-radius: 12px;
+  border-radius: 50%;
   background: var(--sprout-tint);
-  color: var(--sprout);
-  display: flex;
+  color: var(--sprout-ink);
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
@@ -28,15 +27,13 @@
 }
 
 .title {
-  font-size: 15px;
-  font-weight: 600;
+  font-size: 15.5px;
+  font-weight: 650;
   color: var(--ink);
-  letter-spacing: -0.01em;
 }
 
 .desc {
   font-size: 13.5px;
-  color: var(--ink-secondary);
+  color: var(--ink-muted);
   margin-top: 2px;
-  line-height: 1.5;
 }
