@@ -2,14 +2,20 @@ import { bech32m } from "@scure/base";
 import { check, done, rejects } from "./lib.mjs";
 import * as handles from "../../src/chain/handles.js";
 
-const validBytes = new Uint8Array(64).fill(7);
+const validBytes = new Uint8Array(65).fill(7);
+validBytes[0] = 1;
 const goodAddr = bech32m.encode("erthz", bech32m.toWords(validBytes), 128);
+const badVersionBytes = new Uint8Array(65).fill(7);
+badVersionBytes[0] = 2;
+const badVersionAddr = bech32m.encode("erthz", bech32m.toWords(badVersionBytes), 128);
+const shortAddr = bech32m.encode("erthz", bech32m.toWords(new Uint8Array(64).fill(7)), 128);
 const now = 1_800_000_000;
 const exp = now + 86400 * 30;
 const ren = exp + 86400 * 30;
 
 check("validHandle accepts a-z 0-9 dash", handles.validHandle("earth-1") && !handles.validHandle("-bad") && !handles.validHandle("ab"));
-check("addressProblem accepts valid 64-byte erthz1 address", handles.addressProblem(goodAddr) === "");
+check("addressProblem accepts valid 65-byte v1 erthz1 address", handles.addressProblem(goodAddr) === "");
+check("addressProblem refuses wrong version or 64-byte payload", handles.addressProblem(badVersionAddr) !== "" && handles.addressProblem(shortAddr) !== "");
 check("addressProblem refuses uppercase and bad prefix", handles.addressProblem(goodAddr.toUpperCase()) !== "" && handles.addressProblem("earth1abc") !== "");
 
 const chainMap = await handles.readChainDirectory(async (start) => {

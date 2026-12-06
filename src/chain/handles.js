@@ -23,7 +23,8 @@ export const MAX_AHEAD_SECONDS = 10 * 365 * 86400;
 const STREAM_RESTARTS = 3;
 
 const SHIELDED_HRP = "erthz";
-const SHIELDED_BYTES = 64; // 32-byte owner_pk || 32-byte x25519_pk
+const SHIELDED_VERSION = 1;
+const SHIELDED_BYTES = 65; // 1-byte version (0x01) || 32-byte owner_pk || 32-byte x25519_pk
 
 /** Whether `h` is a handle as the chain spells one. */
 export function validHandle(h) {
@@ -62,7 +63,8 @@ export function addressProblem(a) {
     if (prefix !== SHIELDED_HRP) return `unexpected prefix "${prefix}"`;
     const bytes = bech32m.fromWords(words);
     if (bytes.length !== SHIELDED_BYTES) return `expected ${SHIELDED_BYTES} bytes, got ${bytes.length}`;
-    if (bytes.slice(0, 32).every((b) => b === 0) || bytes.slice(32, 64).every((b) => b === 0)) {
+    if (bytes[0] !== SHIELDED_VERSION) return `unknown shielded address version ${bytes[0]}`;
+    if (bytes.slice(1, 33).every((b) => b === 0) || bytes.slice(33, 65).every((b) => b === 0)) {
       return "zero key in shielded address";
     }
     return "";
