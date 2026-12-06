@@ -17,7 +17,7 @@ services:
     # PINNED BY CI — .github/workflows/docker-build.yml rewrites this line with
     # the digest it just pushed. Editing it by hand will be overwritten on the
     # next release.
-    image: ghcr.io/zenopie/erth-network-app@sha256:d0496c436d985b99062fad408f0c5ad5d046f7900593ff8c38e87b8861fad935
+    image: ghcr.io/zenopie/erth-network-app@sha256:683e0063cbca67d157b62982631e6e25b172c1a7b6a7a6ab0fdbaf6d1d81a5c8
     expose:
       - port: 80
         to:
