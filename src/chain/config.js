@@ -31,6 +31,8 @@ export const lpDenom = (poolId) => `dexlp/${poolId}`;
 export const DOCS_URL = import.meta.env.VITE_DOCS_URL ?? "https://docs.erth.network";
 export const GITHUB_URL = import.meta.env.VITE_GITHUB_URL ?? "https://github.com/zenopie/earth-network-chain";
 export const RELEASES_URL = `${GITHUB_URL}/releases/latest`;
-export const PLAY_STORE_URL = import.meta.env.VITE_PLAY_STORE_URL ?? "";
+export const PLAY_STORE_URL =
+  import.meta.env.VITE_PLAY_STORE_URL ??
+  "https://play.google.com/store/apps/details?id=network.erth.wallet";
 export const APP_STORE_URL = import.meta.env.VITE_APP_STORE_URL ?? "";
 export const MOBILE_APP_URL = import.meta.env.VITE_MOBILE_APP_URL ?? "/#get-app";
