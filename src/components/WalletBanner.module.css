@@ -1,0 +1,42 @@
+.banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  padding: 18px 22px;
+  border-radius: var(--radius-lg);
+  background: linear-gradient(135deg, #f3fbf5 0%, #ffffff 70%);
+  border: 1px solid var(--sprout-tint-border);
+  margin-bottom: 24px;
+}
+
+.iconWrap {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: var(--sprout-tint);
+  color: var(--sprout);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.copy {
+  flex: 1;
+  min-width: 220px;
+}
+
+.title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink);
+  letter-spacing: -0.01em;
+}
+
+.desc {
+  font-size: 13.5px;
+  color: var(--ink-secondary);
+  margin-top: 2px;
+  line-height: 1.5;
+}

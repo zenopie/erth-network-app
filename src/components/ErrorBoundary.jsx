@@ -1,11 +1,5 @@
 import React from "react";
 
-/**
- * Catches a render-time throw in one page so the sidebar and the rest of the
- * app stay up. Chain and indexer data is not trusted to be well formed: a
- * field that should be a string and is not would otherwise unmount everything.
- * Layout keys it by path, so navigating away clears it.
- */
 export default class ErrorBoundary extends React.Component {
   constructor(props) {
     super(props);
@@ -23,14 +17,21 @@ export default class ErrorBoundary extends React.Component {
   render() {
     if (!this.state.error) return this.props.children;
     return (
-      <div role="alert" style={{ padding: 24 }}>
-        <h2>This page could not be shown</h2>
-        <p>
-          Something it read could not be displayed: {String(this.state.error?.message ?? this.state.error).slice(0, 200)}
-        </p>
-        <button type="button" onClick={() => this.setState({ error: null })}>
-          Try again
-        </button>
+      <div className="page-wrap" role="alert">
+        <div className="card card-pad" style={{ maxWidth: 560, margin: "40px auto" }}>
+          <h2 style={{ fontSize: 20, fontWeight: 600, marginBottom: 8 }}>This page could not be shown</h2>
+          <p style={{ color: "var(--ink-secondary)", fontSize: 14.5, marginBottom: 18 }}>
+            Something read from the chain could not be displayed:{" "}
+            {String(this.state.error?.message ?? this.state.error).slice(0, 200)}
+          </p>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => this.setState({ error: null })}
+          >
+            Try again
+          </button>
+        </div>
       </div>
     );
   }

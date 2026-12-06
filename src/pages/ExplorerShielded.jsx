@@ -1,37 +1,22 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import styles from "./Explorer.module.css";
-import forms from "./Forms.module.css";
-import * as shielded from "../chain/shielded";
 import * as bank from "../chain/bank";
+import * as shielded from "../chain/shielded";
 import * as shieldedStaking from "../chain/shieldedStaking";
 import { UERTH } from "../chain/config";
 import { symbolOf } from "../chain/tokens";
-import { formatAmount as fmt } from "../utils/formatUtils";
-import { useLoading } from "../contexts/LoadingContext";
-import { SearchBar, short } from "../components/ExplorerBits";
+import { formatAmount } from "../utils/formatUtils";
+import { CopyButton, SearchBar, short } from "../components/ExplorerBits";
 
 const REFRESH_MS = 10000;
 
-/** "derth/earthvaloper1…" -> "derth · earthvaloper1abc…xyz" for the table. */
 const assetLabel = (denom) => {
   const [head, ...rest] = denom.split("/");
   if (!rest.length) return symbolOf(denom);
   return `${head} · ${short(rest.join("/"), 16, 6)}`;
 };
 
-/**
- * The shielded pool: how many notes exist, and per asset what has entered
- * and left it. Every owner, value and transfer inside it is private; the
- * turnstiles are the public boundary, and `in - out` is exactly what the pool
- * module holds. derth is not a pool asset: it is held in stake notes (one per
- * owner and validator) in x/shieldedstaking's own tree, shown here by size
- * only. An undelegation is paid into this pool by the chain when it matures. LP shares
- * (dexlp/*) can be pool assets: shielded deposits mint them as notes, and they
- * leave only through a private withdrawal.
- */
-const ExplorerShielded = () => {
-  const { hideLoading } = useLoading();
+export default function ExplorerShielded() {
   const [tree, setTree] = useState(null);
   const [rows, setRows] = useState(null);
   const [params, setParams] = useState(null);
@@ -40,11 +25,9 @@ const ExplorerShielded = () => {
   const [searchError, setSearchError] = useState("");
 
   useEffect(() => {
-    hideLoading();
     let cancelled = false;
     const load = async () => {
-      // Separate tree, separate module: never let it hold up the pool's figures.
-      shieldedStaking.stakeTree().then((st) => !cancelled && setStakeTree(st));
+      shieldedStaking.stakeTree().then((st) => !cancelled && setStakeTree(st)).catch(() => {});
       const [t, ts, as, p] = await Promise.all([
         shielded.tree(),
         shielded.turnstiles(),
@@ -56,14 +39,12 @@ const ExplorerShielded = () => {
       else setError("");
       setTree(t);
       setParams(p);
-      // Every admitted asset gets a row, including ones nothing has entered.
+
       const byDenom = new Map((ts ?? []).map((x) => [x.denom, x]));
       for (const a of as ?? []) {
         if (!byDenom.has(a.denom)) byDenom.set(a.denom, { denom: a.denom, in: "0", out: "0", held: "0" });
       }
       const list = [...byDenom.values()];
-      // Bank supply only means something for native, IBC and LP-share denoms
-      // (shares are bank coins; the pool holds the shielded ones).
       const hasSupply = (d) => !d.includes("/") || d.startsWith("ibc/") || d.startsWith("dexlp/");
       const supplies = await Promise.all(
         list.map((x) => (hasSupply(x.denom) ? bank.supplyOrNull(x.denom) : null)),
@@ -75,124 +56,108 @@ const ExplorerShielded = () => {
           .sort((a, b) => (a.denom === UERTH ? -1 : b.denom === UERTH ? 1 : a.denom.localeCompare(b.denom))),
       );
     };
+
     load().catch((err) => !cancelled && setError(err.message));
     const id = setInterval(() => load().catch(() => {}), REFRESH_MS);
     return () => {
       cancelled = true;
       clearInterval(id);
     };
-  }, [hideLoading]);
+  }, []);
 
   return (
-    <div className={styles.page}>
-      <div className={styles.header}>
-        <h2 className={styles.title}>Shielded Pool</h2>
+    <div className="page-wrap">
+      <Link className="back-link" to="/explorer">← Back to Explorer</Link>
+      <div className="page-header">
+        <div>
+          <span className="eyebrow">x/shielded · Public Turnstiles</span>
+          <h1 className="page-title">Shielded Pool</h1>
+          <p className="page-lead">
+            Owners, balances, and transfers inside the shielded pool stay encrypted. Turnstiles publicly account for everything entering and leaving the pool so total supply integrity is always verifiable.
+          </p>
+        </div>
         <SearchBar onError={setSearchError} />
-        {searchError && <div className={styles.searchError}>{searchError}</div>}
       </div>
 
-      <Link className={styles.backLink} to="/explorer">
-        ← Explorer
-      </Link>
+      {searchError && <div className="banner-warn">{searchError}</div>}
+      {error && <div className="banner-error">{error}</div>}
 
-      {error && (
-        <div className={styles.card}>
-          <div className={styles.empty}>{error}</div>
+      <div className="stat-grid">
+        <div className="stat-card">
+          <span className="stat-label">Shielded Notes</span>
+          <span className="stat-value">{tree ? tree.size.toLocaleString() : "—"}</span>
+          <span className="stat-note">Total note commitments</span>
         </div>
-      )}
-
-      <div className={styles.statsRow}>
-        <div className={styles.stat}>
-          <span className={styles.statLabel}>Notes</span>
-          <span className={styles.statValue}>{tree ? tree.size.toLocaleString() : "—"}</span>
+        <div className="stat-card">
+          <span className="stat-label">Stake Notes</span>
+          <span className="stat-value">{stakeTree ? stakeTree.size.toLocaleString() : "—"}</span>
+          <span className="stat-note">x/shieldedstaking tree</span>
         </div>
-        <div className={styles.stat}>
-          <span className={styles.statLabel}>Anchor height</span>
-          <span className={styles.statValue}>
+        <div className="stat-card">
+          <span className="stat-label">Latest Anchor Height</span>
+          <span className="stat-value">
             {tree?.anchor ? (
-              <Link className={styles.link} to={`/explorer/block/${tree.anchor.height}`}>
-                {tree.anchor.height.toLocaleString()}
+              <Link className="inline-link" to={`/explorer/block/${tree.anchor.height}`}>
+                #{tree.anchor.height.toLocaleString()}
               </Link>
             ) : (
               "—"
             )}
           </span>
         </div>
-        <div className={styles.stat}>
-          <span className={styles.statLabel}>Min private fee</span>
-          <span className={styles.statValue}>{params ? `${fmt(params.minFee, UERTH)} ERTH` : "—"}</span>
+        <div className="stat-card">
+          <span className="stat-label">Min Private Tx Fee</span>
+          <span className="stat-value">
+            {params ? `${formatAmount(params.minFee, UERTH)} ERTH` : "—"}
+          </span>
+          {tree?.anchor?.root && (
+            <div style={{ marginTop: 4 }}>
+              <CopyButton value={tree.anchor.root} label="Copy anchor root" />
+            </div>
+          )}
         </div>
       </div>
 
-      <div className={styles.card}>
-        <h3 className={styles.cardTitle}>Note tree</h3>
-        <div className={styles.kv}>
-          <div className={styles.kvLabel}>Current root</div>
-          <div className={`${styles.kvValue} ${styles.mono}`}>{tree?.root || "—"}</div>
-        </div>
-        <div className={styles.kv}>
-          <div className={styles.kvLabel}>Latest anchor</div>
-          <div className={`${styles.kvValue} ${styles.mono}`}>{tree?.anchor?.root || "—"}</div>
-        </div>
-        <div className={styles.kv}>
-          <div className={styles.kvLabel}>Root window</div>
-          <div className={styles.kvValue}>
-            {params ? `${Math.round(params.rootWindowSeconds / 86400)} days` : "—"}
+      <section className="card">
+        <div className="card-header">
+          <div>
+            <h2 className="card-title">Asset Turnstiles</h2>
+            <div className="card-subtitle">Total coins entered, exited, and currently held inside the shielded pool</div>
           </div>
         </div>
-        <div className={styles.kv}>
-          <div className={styles.kvLabel}>Stake notes</div>
-          <div className={styles.kvValue}>
-            {stakeTree ? stakeTree.size.toLocaleString() : "—"}
-            <span className={styles.muted}> (derth, one note per owner and validator, in x/shieldedstaking&apos;s own tree)</span>
-          </div>
-        </div>
-      </div>
-
-      <div className={styles.card}>
-        <h3 className={styles.cardTitle}>Assets</h3>
-        {rows === null ? (
-          <div className={styles.empty}>{error ? "—" : "Loading…"}</div>
-        ) : rows.length ? (
-          <table className={styles.table}>
-            <thead>
-              <tr>
-                <th>Asset</th>
-                <th>Shielded</th>
-                <th>Entered</th>
-                <th>Left</th>
-                <th>Of supply</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r) => (
-                <tr key={r.denom}>
-                  <td className={r.denom.includes("/") ? styles.mono : ""}>{assetLabel(r.denom)}</td>
-                  <td>{fmt(r.held, r.denom)}</td>
-                  <td className={styles.muted}>{fmt(r.in, r.denom)}</td>
-                  <td className={styles.muted}>{fmt(r.out, r.denom)}</td>
-                  <td className={styles.muted}>
-                    {r.supply && Number(r.supply) > 0
-                      ? `${((Number(r.held) / Number(r.supply)) * 100).toFixed(1)}%`
-                      : "—"}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        {!rows ? (
+          <div className="empty-state">Loading turnstiles…</div>
+        ) : rows.length === 0 ? (
+          <div className="empty-state">No assets admitted to the shielded pool yet.</div>
         ) : (
-          <div className={styles.empty}>No assets admitted yet.</div>
+          <div className="table-scroll">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Asset</th>
+                  <th className="num">Held in Pool</th>
+                  <th className="num">Total In</th>
+                  <th className="num">Total Out</th>
+                  <th className="num">Total Supply</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r) => (
+                  <tr key={r.denom}>
+                    <td style={{ fontWeight: 600 }}>{assetLabel(r.denom)}</td>
+                    <td className="num" style={{ fontWeight: 600, color: "var(--sprout)" }}>
+                      {formatAmount(r.held, r.denom)}
+                    </td>
+                    <td className="num">{formatAmount(r.in, r.denom)}</td>
+                    <td className="num">{formatAmount(r.out, r.denom)}</td>
+                    <td className="num">{r.supply ? formatAmount(r.supply, r.denom) : "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
-        <p className={forms.note}>
-          Shielded is entered minus left, which the chain keeps equal to the pool&apos;s own
-          balance. Notes minted inside the pool — registration rewards, ANML claims, undelegation
-          payouts — count as entering it. LP shares held here are private: their owners are not
-          public. derth is not in this pool: it is held in owner-locked stake notes in the staking
-          module&apos;s own tree; see <Link className={styles.link} to="/stake-erth">staking</Link>.
-        </p>
-      </div>
+      </section>
     </div>
   );
-};
-
-export default ExplorerShielded;
+}

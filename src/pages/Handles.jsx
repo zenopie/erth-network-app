@@ -1,189 +1,153 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import styles from "./Explorer.module.css";
-import forms from "./Forms.module.css";
-import { handleDirectory, statusAt, truncateAddress, LIVE, RENEWAL } from "../chain/handles";
-import { useLoading } from "../contexts/LoadingContext";
-import { leaseBounds, switchWaitDays } from "../chain/personhood";
-import MobileCta from "../components/MobileCta";
+import WalletBanner from "../components/WalletBanner";
+import { CopyButton, formatDateTime } from "../components/ExplorerBits";
+import * as handles from "../chain/handles";
+import styles from "./Pages.module.css";
 
-const date = (s) => (s ? new Date(s * 1000).toLocaleString() : "—");
-const SHOWN = 200;
-
-/**
- * The handle directory: every handle and the shielded address it names.
- *
- * Downloaded whole and filtered here, never asked about one handle at a time:
- * a lookup of the handle someone is about to pay would tell the server who
- * pays whom. A handle is live until it expires; then, for its renewal period,
- * only its owner may renew it and it pays nobody; then anyone may claim it.
- * Handles are claimed and renewed in the Earth Wallet app.
- */
-const Handles = () => {
-  const { hideLoading } = useLoading();
-  const [dir, setDir] = useState(null);
+export default function Handles() {
+  const [entries, setEntries] = useState([]);
+  const [query, setQuery] = useState("");
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [term, setTerm] = useState("");
-  const [copied, setCopied] = useState("");
-  const [switchDays, setSwitchDays] = useState(null);
 
   useEffect(() => {
-    let live = true;
-    leaseBounds()
-      .then((b) => live && setSwitchDays(switchWaitDays(b, "handle")))
-      .catch(() => {});
+    let cancelled = false;
+    handles.handleDirectory
+      .verifiedAll()
+      .then((map) => {
+        if (!cancelled) {
+          setEntries([...map.values()]);
+          setLoading(false);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setError(err.message);
+          setLoading(false);
+        }
+      });
     return () => {
-      live = false;
+      cancelled = true;
     };
   }, []);
 
-  useEffect(() => {
-    hideLoading();
-    let live = true;
-    // First paint from the served copy, every row pending; then every row
-    // checked against the chain's own whole directory. Until a row is
-    // verified its address is not offered for copying or paying.
-    handleDirectory
-      .all()
-      .then((m) => {
-        if (live) setDir((d) => d ?? [...m.values()].map((e) => ({ ...e, verified: null, problem: "" })));
-      })
-      .catch(() => {});
-    handleDirectory
-      .verifiedAll()
-      .then((m) => {
-        if (live) setDir([...m.values()]);
-      })
-      .catch((e) => {
-        if (live) setError(`Couldn't check the handle directory against the chain: ${e.message}`);
-      });
-    return () => {
-      live = false;
-    };
-  }, [hideLoading]);
-
   const now = Math.floor(Date.now() / 1000);
-  const q = term.trim().replace(/^@/, "").toLowerCase();
-  const rows = useMemo(
-    () => (dir ?? []).filter((e) => !q || e.handle.includes(q) || e.address === term.trim()),
-    [dir, q, term],
-  );
+  const filtered = useMemo(() => {
+    const q = query.trim().replace(/^@/, "").toLowerCase();
+    if (!q) return entries;
+    return entries.filter((e) => e.handle.includes(q));
+  }, [entries, query]);
 
-  const copy = async (a) => {
-    try {
-      await navigator.clipboard.writeText(a);
-      setCopied(a);
-      setTimeout(() => setCopied(""), 1500);
-    } catch {
-      /* clipboard refused */
-    }
-  };
+  const liveCount = useMemo(
+    () => entries.filter((e) => e.verified && handles.statusAt(e, now) === handles.LIVE).length,
+    [entries, now],
+  );
 
   return (
-    <div className={styles.page}>
-      <div className={styles.header}>
-        <h2 className={styles.title}>Handles</h2>
-      </div>
-
-      <MobileCta title="Claim your handle in the Earth Wallet app">
-        A handle lets anyone pay you by name: their wallet looks it up here and sends to your
-        shielded address. Who holds a handle is not public. It lasts a year from each renewal and
-        never renews on its own; the app reminds you before it ends. It can never be handed to anyone
-        else&apos;s identity: every registration proves its identity&apos;s secret, so only your
-        own identities can follow yours. After you switch identity or renew your registration (which
-        uses your wallet&apos;s next identity, from the same recovery phrase), the app can move the
-        handle to your new identity, and only there. Within one wallet the phrase is enough; from
-        another wallet, both must be on the phone. Move before the handle&apos;s lease ends: only a
-        live handle moves, and the old identity can no longer renew it. The app suggests a random
-        time to move, at least 3 days before that, and never moves on its own. So renew your handle
-        before your registration&apos;s year ends, and before you switch if its lease ends soon.
-        Without a move (or if the old phrase is lost), the old identity&apos;s
-        handle keeps resolving, unchangeable, until its lease ends. Renew it while it is live: in
-        its renewal period it cannot be moved, and renewing it then counts as a new claim, which a
-        passport that replaced another (a switch or renewal) cannot make until its
-        predecessor&apos;s handle could have lapsed
-        {switchDays ? ` (up to ${switchDays} days)` : ""}.
-      </MobileCta>
-
-      <div className={styles.card}>
-        <h3 className={styles.cardTitle}>
-          Directory{dir ? ` · ${dir.length.toLocaleString()} handles` : ""}
-        </h3>
-        <div className={forms.formRow}>
-          <input
-            className={`${forms.input} ${forms.field}`}
-            placeholder="Search @handle or paste erthz1…"
-            value={term}
-            onChange={(e) => setTerm(e.target.value)}
-            spellCheck={false}
-            autoComplete="off"
-          />
+    <div className="page-wrap">
+      <div className="page-header">
+        <div>
+          <span className="eyebrow">x/personhood · Whole-Directory Client Search</span>
+          <h1 className="page-title">Handle Directory</h1>
+          <p className="page-lead">
+            Human-readable <span className="mono">@handles</span> bound to shielded <span className="mono">erthz1…</span> addresses. The entire directory is downloaded and verified against the chain locally—searching never tells any server which handle you looked up.
+          </p>
         </div>
-        {error && <div className={styles.searchError}>{error}</div>}
-        {!dir && !error && <div className={styles.muted}>Loading the whole directory…</div>}
-        {dir && !error && dir.some((e) => e.verified === null) && (
-          <div className={styles.muted}>Checking every address against the chain&apos;s own directory…</div>
-        )}
-        {dir && rows.length === 0 && <div className={styles.empty}>No handle matches.</div>}
-        {rows.length > 0 && (
-          <table className={styles.table}>
-            <thead>
-              <tr>
-                <th>Handle</th>
-                <th>Status</th>
-                <th>Expires</th>
-                <th>Renewable until</th>
-                <th>Address</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {rows.slice(0, SHOWN).map((e) => {
-                const st = statusAt(e, now);
-                const ok = e.verified === true;
-                return (
-                  <tr key={e.handle}>
-                    <td className={styles.mono}>@{e.handle}</td>
-                    <td>
-                      <span className={`${styles.badge} ${st === LIVE ? styles.badgeSuccess : ""}`}>
-                        {st === LIVE ? "Live" : st === RENEWAL ? "Renewal period" : "Free"}
-                      </span>
-                    </td>
-                    <td>{date(e.expiresAt)}</td>
-                    <td>{date(e.renewalUntil)}</td>
-                    <td>
-                      <span className={styles.mono} title={ok ? e.address : undefined}>{truncateAddress(e.address)}</span>{" "}
-                      {e.verified === null && <span className={styles.muted}>checking…</span>}
-                      {e.verified === false && (
-                        <span className={styles.badge} title={e.problem}>
-                          Unverified: {e.problem}
-                        </span>
-                      )}{" "}
-                      <button type="button" className={forms.ghostButton} disabled={!ok} onClick={() => ok && copy(e.address)}>
-                        {copied === e.address && ok ? "Copied" : "Copy"}
-                      </button>
-                    </td>
-                    <td>
-                      {/* The handle rides in the fragment, which no request
-                          carries: not the request line, not a Referer. */}
-                      {st === LIVE && ok && (
-                        <Link className={styles.link} to={{ pathname: "/shield", hash: `#to=${encodeURIComponent(`@${e.handle}`)}` }}>
-                          Pay
-                        </Link>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        )}
-        {rows.length > SHOWN && (
-          <div className={styles.muted}>Showing {SHOWN} of {rows.length}; narrow the search.</div>
-        )}
       </div>
+
+      <WalletBanner
+        title="Claim your @handle or send to one in Earth Wallet"
+        description="Registered humans can bind a handle on chain and send shielded ERTH directly to any verified @handle."
+      />
+
+      {error && <div className="banner-error">Could not load handle directory: {error}</div>}
+
+      <div className="stat-grid">
+        <div className="stat-card">
+          <span className="stat-label">Total Handles</span>
+          <span className="stat-value">{entries.length.toLocaleString()}</span>
+          <span className="stat-note">Verified against chain state</span>
+        </div>
+        <div className="stat-card">
+          <span className="stat-label">Active &amp; Verified</span>
+          <span className="stat-value">{liveCount.toLocaleString()}</span>
+          <span className="stat-note">Resolving to valid erthz1… addresses</span>
+        </div>
+      </div>
+
+      <div className={styles.controlsRow}>
+        <input
+          className={`${styles.input} ${styles.searchInputWide}`}
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Filter @handles locally in your browser…"
+          aria-label="Filter handles"
+        />
+        <span style={{ fontSize: 13, color: "var(--ink-muted)" }}>
+          Showing {filtered.length.toLocaleString()} of {entries.length.toLocaleString()}
+        </span>
+      </div>
+
+      <section className="card">
+        {loading ? (
+          <div className="empty-state">Downloading and verifying full directory…</div>
+        ) : filtered.length === 0 ? (
+          <div className="empty-state">No matching handles found.</div>
+        ) : (
+          <div className="table-scroll">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Handle</th>
+                  <th>Status</th>
+                  <th>Shielded Address</th>
+                  <th className="num">Expires</th>
+                  <th className="num">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filtered.slice(0, 200).map((e) => {
+                  const st = handles.statusAt(e, now);
+                  const ok = e.verified && st === handles.LIVE;
+                  return (
+                    <tr key={e.handle}>
+                      <td style={{ fontWeight: 600 }}>@{e.handle}</td>
+                      <td>
+                        {ok ? (
+                          <span className="pill pill-sprout">Live</span>
+                        ) : !e.verified ? (
+                          <span className="pill pill-danger" title={e.problem}>Unverified</span>
+                        ) : st === handles.RENEWAL ? (
+                          <span className="pill pill-warn">Renewal grace</span>
+                        ) : (
+                          <span className="pill pill-neutral">Free</span>
+                        )}
+                      </td>
+                      <td className="mono" style={{ fontSize: 13 }}>
+                        {ok ? handles.truncateAddress(e.address) : "—"}
+                      </td>
+                      <td className="num" style={{ fontSize: 13, color: "var(--ink-muted)" }}>
+                        {formatDateTime(e.expiresAt)}
+                      </td>
+                      <td className="num">
+                        {ok && (
+                          <div style={{ display: "inline-flex", gap: 8, alignItems: "center" }}>
+                            <CopyButton value={e.address} label="Copy address" />
+                            <Link className="inline-link" style={{ fontSize: 12.5 }} to={`/ref/${e.handle}`}>
+                              Ref link
+                            </Link>
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
     </div>
   );
-};
-
-export default Handles;
+}

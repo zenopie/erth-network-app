@@ -1,144 +1,140 @@
 import React, { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import styles from "./Explorer.module.css";
+import * as bank from "../chain/bank";
+import * as explorer from "../chain/explorer";
 import * as staking from "../chain/staking";
-import { canonicalAddress } from "../chain/address";
-import { balances } from "../chain/bank";
 import { UERTH } from "../chain/config";
-import { symbolOf, toMacro } from "../chain/tokens";
-import { useLoading } from "../contexts/LoadingContext";
-import { Row, SearchBar, short } from "../components/ExplorerBits";
+import { logoOf, symbolOf } from "../chain/tokens";
+import { formatAmount } from "../utils/formatUtils";
+import { CopyButton, SearchBar, short } from "../components/ExplorerBits";
+import styles from "./Pages.module.css";
 
-/**
- * Account detail: balances and delegations. No transaction history: Earth's
- * public node does not search by address (see chain/explorer.js).
- */
-const ExplorerAccount = () => {
-  const { address: param } = useParams();
-  // The LCD indexes accounts by the canonical (lowercase) address.
-  const address = canonicalAddress(param) ?? param;
-  const { hideLoading } = useLoading();
-  const [coins, setCoins] = useState({});
-  const [delegations, setDelegations] = useState([]);
+export default function ExplorerAccount() {
+  const { address } = useParams();
+  const canonical = explorer.routeAddress(address);
+  const [bals, setBals] = useState({});
+  const [dels, setDels] = useState([]);
   const [rewards, setRewards] = useState("0");
-  const [loaded, setLoaded] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [searchError, setSearchError] = useState("");
 
   useEffect(() => {
-    hideLoading();
     let cancelled = false;
-    setLoaded(false);
-
-    (async () => {
-      try {
-        const [b, d, r] = await Promise.all([
-          balances(address),
-          staking.delegations(address),
-          staking.totalRewards(address),
-        ]);
-        if (cancelled) return;
-        setCoins(b);
-        setDelegations(d);
-        setRewards(r);
-      } catch (err) {
-        // An address the LCD path builder refuses (a `..`, say) — show it as
-        // empty rather than hang on the loading state.
-        console.warn("Account read failed:", err.message);
-      }
-      if (!cancelled) setLoaded(true);
-    })();
-
+    if (!canonical) {
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    Promise.all([
+      bank.balances(canonical).catch(() => ({})),
+      staking.delegations(canonical).catch(() => []),
+      staking.totalRewards(canonical).catch(() => "0"),
+    ]).then(([b, d, r]) => {
+      if (cancelled) return;
+      setBals(b);
+      setDels(d);
+      setRewards(r);
+      setLoading(false);
+    });
     return () => {
       cancelled = true;
     };
-  }, [address]);
+  }, [canonical]);
 
-  const coinList = Object.entries(coins);
-  const totalDelegated = delegations.reduce((s, d) => s + Number(d.amount), 0);
+  const rows = Object.entries(bals);
 
   return (
-    <div className={styles.page}>
-      <div className={styles.header}>
-        <h2 className={styles.title}>Account</h2>
+    <div className="page-wrap">
+      <Link className="back-link" to="/explorer">← Back to Explorer</Link>
+      <div className="page-header">
+        <div>
+          <span className="eyebrow">Transparent Account</span>
+          <h1 className="page-title mono" style={{ fontSize: "clamp(19px, 2.8vw, 26px)" }}>
+            {canonical ? short(canonical, 16, 10) : "Invalid Address"}
+          </h1>
+          {canonical && (
+            <div style={{ marginTop: 8, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+              <span className="mono" style={{ fontSize: 13, color: "var(--ink-muted)" }}>{canonical}</span>
+              <CopyButton value={canonical} label="Copy address" />
+            </div>
+          )}
+        </div>
         <SearchBar onError={setSearchError} />
-        {searchError && <div className={styles.searchError}>{searchError}</div>}
       </div>
 
-      <Link className={styles.backLink} to="/explorer">
-        ← Explorer
-      </Link>
+      {searchError && <div className="banner-warn">{searchError}</div>}
 
-      <div className={styles.card}>
-        <Row label="Address">
-          <span className={styles.mono}>{address}</span>
-        </Row>
-        <Row label="Delegated">
-          {toMacro(totalDelegated, UERTH).toLocaleString()} ERTH
-        </Row>
-        <Row label="Pending rewards">{toMacro(rewards, UERTH).toLocaleString()} ERTH</Row>
-      </div>
+      {!canonical ? (
+        <div className="card empty-state">Not a valid Earth transparent address.</div>
+      ) : loading ? (
+        <div className="card empty-state">Loading account…</div>
+      ) : (
+        <div className={styles.grid2}>
+          <section className="card">
+            <div className="card-header">
+              <h2 className="card-title">Transparent Balances</h2>
+            </div>
+            {rows.length ? (
+              <div className="table-scroll">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Asset</th>
+                      <th className="num">Amount</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rows.map(([denom, amt]) => (
+                      <tr key={denom}>
+                        <td>
+                          <span className="coin-chip">
+                            <img src={logoOf(denom)} alt="" />
+                            <span>{symbolOf(denom)}</span>
+                          </span>
+                        </td>
+                        <td className="num">{formatAmount(amt, denom)} {symbolOf(denom)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <div className="empty-state">No transparent balances on this address.</div>
+            )}
+          </section>
 
-      <div className={styles.card}>
-        <h3 className={styles.cardTitle}>Balances</h3>
-        {coinList.length ? (
-          <table className={styles.table}>
-            <thead>
-              <tr>
-                <th>Token</th>
-                <th>Amount</th>
-                <th>Denom</th>
-              </tr>
-            </thead>
-            <tbody>
-              {coinList.map(([denom, amount]) => (
-                <tr key={denom}>
-                  <td>{symbolOf(denom)}</td>
-                  <td>{toMacro(amount, denom).toLocaleString()}</td>
-                  <td className={`${styles.mono} ${styles.muted}`}>{denom}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        ) : (
-          <div className={styles.empty}>
-            {loaded ? "This address holds no tokens." : "Loading…"}
-          </div>
-        )}
-      </div>
-
-      {delegations.length > 0 && (
-        <div className={styles.card}>
-          <h3 className={styles.cardTitle}>Delegations</h3>
-          <table className={styles.table}>
-            <thead>
-              <tr>
-                <th>Validator</th>
-                <th>Amount</th>
-              </tr>
-            </thead>
-            <tbody>
-              {delegations.map((d) => (
-                <tr key={d.validator}>
-                  <td className={styles.mono}>{short(d.validator, 20, 8)}</td>
-                  <td>{toMacro(d.amount, UERTH).toLocaleString()} ERTH</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <section className="card">
+            <div className="card-header">
+              <div>
+                <h2 className="card-title">Transparent Delegations</h2>
+                <div className="card-subtitle">Pending rewards: {formatAmount(rewards, UERTH)} ERTH</div>
+              </div>
+            </div>
+            {dels.length ? (
+              <div className="table-scroll">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Validator</th>
+                      <th className="num">Bonded</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {dels.map((d) => (
+                      <tr key={d.validator}>
+                        <td className="mono" style={{ fontSize: 13 }}>{short(d.validator, 18, 8)}</td>
+                        <td className="num">{formatAmount(d.amount, UERTH)} ERTH</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <div className="empty-state">No transparent delegations (private staking uses shielded notes).</div>
+            )}
+          </section>
         </div>
       )}
-
-      <div className={styles.card}>
-        <h3 className={styles.cardTitle}>Transactions</h3>
-        <div className={styles.empty}>
-          Earth&apos;s public node does not list transactions by address: a search by
-          address scans the chain&apos;s whole history on the validator. Find a
-          transaction by its hash or its block, or run your own node to search by
-          address.
-        </div>
-      </div>
     </div>
   );
-};
-
-export default ExplorerAccount;
+}

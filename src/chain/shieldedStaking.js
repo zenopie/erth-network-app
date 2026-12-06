@@ -148,51 +148,59 @@ export function refusalReason(q) {
 }
 
 /**
- * Every Groundworks position. A position is derth locked in the module and
- * split across Groundworks options. Its owner is known only by `owner_tag`
- * (H(owner_pk, salt), proven by the stake circuit), so the split and weight
- * are public and the person behind it is not. The tag is per position and
- * links nothing.
+ * Every Groundworks stake-note vote (Query/GroundworksVotes).
  *
- * The stream does not weigh positions one by one: all of a validator's
- * positions are one weighted voter (allocation.validatorVoter). A position's
- * `weight` is not stored; the query fills it in as derth x its validator's
- * epoch rate while its split is live, and 0 when the split is from before a
- * Groundworks reset (`splitEpoch` older than the stream's epoch; the owner
- * votes again from the app). Summed, positions' weights can exceed their
- * validator voter's by a few uerth (the voter truncates once per option).
+ * A stake note votes in place under its Groundworks tag (H(TAG_GW, nk, rho)),
+ * so its validator, derth, vintage and split are public while its owner is not.
+ * Since v1.3.0 stake votes carry no lease: they count while their monthly
+ * vintage is live (its month plus the 12 after it) and end when it retires.
+ *
+ * The stream weighs all of a validator's votes together as one weighted voter
+ * (allocation.validatorVoter). `weight` is filled in by the query as
+ * derth x epoch rate while the split is live (0 after a Groundworks reset).
  */
-export async function positions() {
+export async function groundworksVotes() {
   const out = [];
   let key = "";
-  // Positions are uncapped; the page guard (1,000 x 200) only stops a
-  // misbehaving next_key.
   for (let page = 0; page < 1000; page++) {
     const q = `?pagination.limit=200${key ? `&pagination.key=${encodeURIComponent(key)}` : ""}`;
-    const data = await getOr(`/earth/shieldedstaking/v1/positions${q}`, null);
+    const data = await getOr(`/earth/shieldedstaking/v1/groundworks_votes${q}`, null);
     if (!data) return page === 0 ? null : out;
-    for (const p of data.positions ?? []) {
+    for (const v of data.votes ?? []) {
       out.push({
-        id: Number(p.id ?? 0),
-        validator: p.validator ?? "",
-        derth: p.derth ?? "0",
-        weight: p.weight ?? "0",
-        splits: (p.splits ?? []).map((w) => ({
+        id: Number(v.id ?? 0),
+        validator: v.validator ?? "",
+        derth: v.derth ?? "0",
+        weight: v.weight ?? "0",
+        splits: (v.splits ?? []).map((w) => ({
           optionId: Number(w.option_id),
           percent: Number(w.percent),
         })),
-        createdHeight: Number(p.created_height ?? 0),
-        splitEpoch: Number(p.split_epoch ?? 0),
-        // When the split stops counting (unix seconds; 0 without a split).
-        // At that time the chain clears it; the owner re-casts in the app.
-        splitExpiresAt: Number(p.split_expires_at ?? 0),
-        ownerTag: b64ToHex(p.owner_tag),
+        createdHeight: Number(v.created_height ?? 0),
+        splitEpoch: Number(v.split_epoch ?? 0),
+        tag: b64ToHex(v.tag),
+        pending: v.pending ?? "0",
+        maturesAt: Number(v.matures_at ?? 0),
+        vintage: Number(v.vintage ?? 0),
       });
     }
     key = data.pagination?.next_key ?? "";
     if (!key) break;
   }
   return out;
+}
+
+/**
+ * Unix seconds (UTC) when a stake vintage (YYYYMM) retires: 00:00 UTC on the
+ * 1st of month + 13. Returns 0 for an invalid or absent vintage.
+ */
+export function vintageRetiresAt(vintage) {
+  const v = Number(vintage);
+  if (!Number.isInteger(v) || v < 197001) return 0;
+  const year = Math.floor(v / 100);
+  const month = v % 100;
+  if (month < 1 || month > 12) return 0;
+  return Math.floor(Date.UTC(year, month - 1 + 13, 1) / 1000);
 }
 
 /**

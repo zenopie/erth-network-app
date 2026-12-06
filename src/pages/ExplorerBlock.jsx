@@ -1,168 +1,130 @@
 import React, { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import styles from "./Explorer.module.css";
 import * as explorer from "../chain/explorer";
-import { useLoading } from "../contexts/LoadingContext";
-import { Row, SearchBar, TxTable, short, timeAgo } from "../components/ExplorerBits";
-import { symbolOf, toMacro } from "../chain/tokens";
+import { CopyButton, formatDateTime, Row, SearchBar, short } from "../components/ExplorerBits";
+import styles from "./Pages.module.css";
 
-/**
- * A coin amount, with precision that follows magnitude. A block mints and burns
- * single-digit ERTH and fractions of an ANML in the same breath, so a fixed
- * precision renders one of the two as zero.
- */
-const amount = (base, denom) => {
-  const n = toMacro(base, denom);
-  if (!n) return "0";
-  const digits = n >= 1000 ? 0 : n >= 1 ? 4 : 6;
-  return n.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: digits });
-};
-
-const coinList = (coins) =>
-  coins.length ? (
-    coins.map((c) => (
-      <div key={c.denom}>
-        {amount(c.amount, c.denom)} {symbolOf(c.denom)}
-      </div>
-    ))
-  ) : (
-    <span className={styles.muted}>none</span>
-  );
-
-/** Block detail: header fields plus the transactions it contains. */
-const ExplorerBlock = () => {
+export default function ExplorerBlock() {
   const { height } = useParams();
-  const { hideLoading } = useLoading();
-  const [block, setBlock] = useState(null);
+  const [blk, setBlk] = useState(null);
   const [txs, setTxs] = useState([]);
-  const [monikers, setMonikers] = useState({});
-  const [flows, setFlows] = useState(null);
-  const [notFound, setNotFound] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [searchError, setSearchError] = useState("");
 
   useEffect(() => {
-    hideLoading();
     let cancelled = false;
-    setBlock(null);
-    setNotFound(false);
-
-    (async () => {
-      const [b, t, m, f] = await Promise.all([
-        explorer.block(height),
-        explorer.txsAtHeight(height),
-        explorer.proposerMonikers().catch(() => ({})),
-        explorer.blockFlows(height).catch(() => null),
-      ]).catch(() => []);
+    setLoading(true);
+    Promise.all([
+      explorer.block(height).catch(() => null),
+      explorer.txsAtHeight(height).catch(() => []),
+    ]).then(([b, t]) => {
       if (cancelled) return;
-      if (!b) {
-        setNotFound(true);
-        return;
-      }
-      setBlock(b);
-      setTxs(t);
-      setMonikers(m);
-      setFlows(f);
-    })();
-
+      setBlk(b);
+      setTxs(t ?? []);
+      setLoading(false);
+    });
     return () => {
       cancelled = true;
     };
   }, [height]);
 
-  const h = Number(height);
+  const hNum = Number(height);
 
   return (
-    <div className={styles.page}>
-      <div className={styles.header}>
-        <h2 className={styles.title}>Block</h2>
+    <div className="page-wrap">
+      <Link className="back-link" to="/explorer">← Back to Explorer</Link>
+      <div className="page-header">
+        <div>
+          <span className="eyebrow">Block Details</span>
+          <h1 className="page-title mono">Block #{Number.isFinite(hNum) ? hNum.toLocaleString() : height}</h1>
+        </div>
         <SearchBar onError={setSearchError} />
-        {searchError && <div className={styles.searchError}>{searchError}</div>}
       </div>
 
-      <Link className={styles.backLink} to="/explorer">
-        ← Explorer
-      </Link>
+      {searchError && <div className="banner-warn">{searchError}</div>}
 
-      {notFound && (
-        <div className={styles.card}>
-          <div className={styles.empty}>
-            Block {height} not found — it may not have been produced yet.
-          </div>
-        </div>
-      )}
-
-      {block && (
+      {loading ? (
+        <div className="card empty-state">Loading block…</div>
+      ) : !blk ? (
+        <div className="card empty-state">Block not found.</div>
+      ) : (
         <>
-          <div className={styles.card}>
-            <Row label="Height">
-              <span className={styles.mono}>{block.height.toLocaleString()}</span>
-            </Row>
-            <Row label="Time">
-              {new Date(block.time).toLocaleString()}{" "}
-              <span className={styles.muted}>({timeAgo(block.time)})</span>
-            </Row>
-            <Row label="Proposer">
-              <span className={styles.mono}>
-                {monikers[block.proposer] ? (
-                  <>
-                    {monikers[block.proposer]}{" "}
-                    <span className={styles.muted}>{short(block.proposer, 14, 6)}</span>
-                  </>
-                ) : (
-                  block.proposer
+          <section className={`card ${styles.sectionGap}`}>
+            <div className="card-header">
+              <h2 className="card-title">Header</h2>
+              <div style={{ display: "flex", gap: 8 }}>
+                {blk.height > 1 && (
+                  <Link className="btn btn-secondary btn-sm" to={`/explorer/block/${blk.height - 1}`}>
+                    ← Prev
+                  </Link>
                 )}
-              </span>
-            </Row>
-            <Row label="Block hash">
-              <span className={styles.mono}>{block.hash}</span>
-            </Row>
-            <Row label="Transactions">{block.txCount}</Row>
-          </div>
-
-          {flows && (
-            <div className={styles.card}>
-              <h3 className={styles.cardTitle}>Supply in this block</h3>
-              <Row label="Minted">{coinList(flows.minted)}</Row>
-              <Row label="Burned">{coinList(flows.burned)}</Row>
-              {flows.bySource.length > 0 && (
-                <Row label="Burned by">
-                  {flows.bySource.map((s) => (
-                    <div key={s.source}>
-                      {explorer.burnSourceLabel(s.source)}{" "}
-                      <span className={styles.muted}>
-                        {s.amount.map((c) => `${amount(c.amount, c.denom)} ${symbolOf(c.denom)}`).join(", ")}
-                      </span>
-                    </div>
-                  ))}
-                </Row>
-              )}
-              <p className={styles.empty}>
-                Read from this block's own events, not from the running totals. Minted is what x/bank
-                created in the block; the pillars do not all issue on the same cadence, so a single
-                block is not a quarter of the chain's per-second rate. LP shares burned on a
-                liquidity withdrawal are excluded — they are a claim on a pool, not supply.
-              </p>
+                <Link className="btn btn-secondary btn-sm" to={`/explorer/block/${blk.height + 1}`}>
+                  Next →
+                </Link>
+              </div>
             </div>
-          )}
+            <div className="kv-list">
+              <Row label="Height"><span className="mono">{blk.height.toLocaleString()}</span></Row>
+              <Row label="Timestamp">{formatDateTime(blk.time)}</Row>
+              <Row label="Chain ID"><span className="mono">{blk.chainId}</span></Row>
+              <Row label="Block Hash">
+                <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+                  <span className="mono" style={{ fontSize: 13 }}>{blk.hash || "—"}</span>
+                  {blk.hash && <CopyButton value={blk.hash} />}
+                </div>
+              </Row>
+              <Row label="Proposer"><span className="mono" style={{ fontSize: 13 }}>{blk.proposer}</span></Row>
+              <Row label="Transactions">{blk.txCount}</Row>
+            </div>
+          </section>
 
-          <div className={styles.card}>
-            <h3 className={styles.cardTitle}>Transactions in this block</h3>
-            <TxTable txs={txs} showHeight={false} />
-          </div>
-
-          <div className={styles.card}>
-            <Link className={styles.link} to={`/explorer/block/${h - 1}`}>
-              ← Block {h - 1}
-            </Link>{" "}
-            &nbsp;
-            <Link className={styles.link} to={`/explorer/block/${h + 1}`}>
-              Block {h + 1} →
-            </Link>
-          </div>
+          <section className="card">
+            <div className="card-header">
+              <h2 className="card-title">Transactions ({txs.length})</h2>
+            </div>
+            {txs.length ? (
+              <div className="table-scroll">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Hash</th>
+                      <th>Messages</th>
+                      <th className="num">Gas Used</th>
+                      <th className="num">Result</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {txs.map((t) => (
+                      <tr key={t.hash}>
+                        <td className="mono" style={{ fontSize: 13 }}>
+                          <Link className="inline-link" to={`/explorer/tx/${t.hash}`}>
+                            {short(t.hash, 10, 8)}
+                          </Link>
+                        </td>
+                        <td>
+                          <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+                            {(t.types.length ? t.types : ["Tx"]).map((ty, i) => (
+                              <span key={i} className="pill pill-neutral mono">{ty}</span>
+                            ))}
+                          </div>
+                        </td>
+                        <td className="num mono">{t.gasUsed.toLocaleString()}</td>
+                        <td className="num">
+                          <span className={`pill ${t.success ? "pill-sprout" : "pill-danger"}`}>
+                            {t.success ? "Success" : `Error ${t.code}`}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <div className="empty-state">No transactions in this block.</div>
+            )}
+          </section>
         </>
       )}
     </div>
   );
-};
-
-export default ExplorerBlock;
+}

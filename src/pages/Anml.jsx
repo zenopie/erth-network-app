@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import styles from "./Explorer.module.css";
-import forms from "./Forms.module.css";
+import WalletBanner from "../components/WalletBanner";
 import * as bank from "../chain/bank";
 import * as dex from "../chain/dex";
 import * as explorer from "../chain/explorer";
@@ -9,129 +8,148 @@ import * as personhood from "../chain/personhood";
 import * as shielded from "../chain/shielded";
 import { UANML, UERTH } from "../chain/config";
 import { toMacro } from "../chain/tokens";
-import { formatAmount as fmt } from "../utils/formatUtils";
-import { useLoading } from "../contexts/LoadingContext";
-import MobileCta from "../components/MobileCta";
-import BuyAnml from "../components/BuyAnml";
-import Amount from "../components/Amount";
-import useErthPrice from "../hooks/useErthPrice";
-import { useDisplayCurrency } from "../contexts/DisplayCurrencyContext";
+import { formatAmount } from "../utils/formatUtils";
+import styles from "./Pages.module.css";
 
-const amountOf = (coins, denom) => coins?.find((c) => c.denom === denom)?.amount ?? "0";
-
-/**
- * ANML, the proof-of-personhood coin.
- *
- * Every registered human can claim 1 ANML a day. ANML exists only as shielded
- * notes — a bank send restriction keeps it out of every account but the
- * personhood, shielded, dex and burn modules — so there is no balance to show
- * and no transparent swap: claiming, sending and selling it happen in the
- * mobile app. Keplr can buy it (MsgBuyAnml), paying ERTH for a note minted to
- * a shielded address. What is public is its supply, how much of it sits in the
- * pool, its price on the ERTH pool, and how much the buyback has burned.
- */
-const Anml = () => {
-  const { hideLoading } = useLoading();
-  const [supply, setSupply] = useState(null);
-  const [inPool, setInPool] = useState(null);
-  const [pool, setPool] = useState(undefined);
-  const [burned, setBurned] = useState(null);
-  const [humans, setHumans] = useState(null);
-  const erthPrice = useErthPrice();
-  const { currency } = useDisplayCurrency();
-  // ANML is priced in ERTH by its pool; USD needs an ERTH price on top.
-  const rate = currency === "USD" ? erthPrice : 1;
+export default function Anml() {
+  const [data, setData] = useState({ loading: true });
 
   useEffect(() => {
-    hideLoading();
     let cancelled = false;
-    (async () => {
-      const [s, t, p, b, h] = await Promise.all([
-        bank.supplyOrNull(UANML),
-        shielded.turnstiles(),
-        dex.poolForToken(UANML),
-        explorer.burns(),
-        personhood.registrationCount(),
-      ]);
+    Promise.all([
+      bank.supplyOrNull(UANML).catch(() => null),
+      shielded.turnstiles().catch(() => []),
+      dex.poolForToken(UANML).catch(() => null),
+      personhood.registrationCount().catch(() => null),
+      explorer.burns().catch(() => null),
+    ]).then(([supply, turnstiles, pool, humans, burns]) => {
       if (cancelled) return;
-      setSupply(s);
-      setInPool(t ? (t.find((x) => x.denom === UANML)?.held ?? "0") : null);
-      setPool(p);
-      setBurned(amountOf(b.bySource.find((x) => x.source === "anml_buyback")?.amount, UANML));
-      setHumans(h);
-    })().catch(console.error);
+      const anmlTurnstile = (turnstiles ?? []).find((t) => t.denom === UANML) ?? null;
+      const buyback = (burns?.bySource ?? []).find((s) => s.source === "anml_buyback" || s.denom === UANML) ?? null;
+      setData({ loading: false, supply, anmlTurnstile, pool, humans, burns, buyback });
+    });
     return () => {
       cancelled = true;
     };
-  }, [hideLoading]);
+  }, []);
 
-  const priceErth =
-    pool && Number(pool.tokenReserve) > 0
-      ? toMacro(pool.erthReserve, UERTH) / toMacro(pool.tokenReserve, UANML)
+  const erthPerAnml =
+    data.pool && Number(data.pool.tokenReserve) > 0
+      ? toMacro(data.pool.erthReserve, UERTH) / toMacro(data.pool.tokenReserve, UANML)
       : null;
 
   return (
-    <div className={styles.page}>
-      <div className={styles.header}>
-        <h2 className={styles.title}>
-          <img src="/images/coin/ANML.png" alt="" style={{ width: 28, verticalAlign: "middle", marginRight: 8 }} />
-          ANML
-        </h2>
+    <div className="page-wrap">
+      <div className="page-header">
+        <div>
+          <span className="eyebrow">Individual Pillar · 1 ERTH / sec Buyback &amp; Burn</span>
+          <h1 className="page-title">ANML — Proof of Personhood</h1>
+          <p className="page-lead">
+            Every registered human can mint 1 shielded ANML per day. ANML exists strictly inside the shielded pool—never on transparent accounts—and is continuously bought back and burned using the Individual pillar&rsquo;s 1 ERTH/sec stream.
+          </p>
+        </div>
       </div>
 
-      <div className={styles.statsRow}>
-        <div className={styles.stat}>
-          <span className={styles.statLabel}>Supply</span>
-          <span className={styles.statValue}>{supply !== null ? fmt(supply, UANML) : "—"}</span>
-        </div>
-        <div className={styles.stat}>
-          <span className={styles.statLabel}>Price (pool #{pool?.id ?? "1"})</span>
-          <span className={styles.statValue}>
-            {priceErth !== null && rate ? <Amount value={priceErth * rate} mode="price" /> : "—"}
+      <WalletBanner
+        title="Claim 1 ANML every day in Earth Wallet"
+        description="Register your ePassport on-device and claim up to 7 days of unclaimed ANML in a single zero-knowledge proof."
+      />
+
+      <div className="stat-grid">
+        <div className="stat-card">
+          <span className="stat-label">Total ANML Supply</span>
+          <span className="stat-value">
+            {data.supply ? `${formatAmount(data.supply, UANML)} ANML` : "—"}
           </span>
+          <span className="stat-note">Held across shielded notes &amp; AMM pool</span>
         </div>
-        <div className={styles.stat}>
-          <span className={styles.statLabel}>Burned by buyback</span>
-          <span className={styles.statValue}>{burned !== null ? fmt(burned, UANML) : "—"}</span>
+        <div className="stat-card">
+          <span className="stat-label">Shielded Pool Held</span>
+          <span className="stat-value">
+            {data.anmlTurnstile ? `${formatAmount(data.anmlTurnstile.held, UANML)} ANML` : "—"}
+          </span>
+          <span className="stat-note">Turnstile in minus out</span>
+        </div>
+        <div className="stat-card">
+          <span className="stat-label">AMM Spot Price</span>
+          <span className="stat-value">
+            {erthPerAnml !== null ? `${erthPerAnml.toLocaleString(undefined, { maximumFractionDigits: 4 })} ERTH` : "—"}
+          </span>
+          <span className="stat-note">Per 1 ANML in ERTH/ANML pool</span>
+        </div>
+        <div className="stat-card">
+          <span className="stat-label">Verified Humans</span>
+          <span className="stat-value">
+            {data.humans != null ? data.humans.toLocaleString() : "—"}
+          </span>
+          <span className="stat-note">Eligible for 1 ANML / day</span>
         </div>
       </div>
 
-      <MobileCta title="Claim, hold and trade ANML in the Earth Wallet app">
-        Register your passport once, then claim 1 ANML a day. ANML is always private: claims,
-        balances, sends and swaps are proofs made on your phone, and nobody can link them to you.
-      </MobileCta>
-
-      <div className={styles.card}>
-        <h3 className={styles.cardTitle}>Where ANML is</h3>
-        <div className={styles.kv}>
-          <div className={styles.kvLabel}>Shielded (held privately)</div>
-          <div className={styles.kvValue}>{inPool !== null ? `${fmt(inPool, UANML)} ANML` : "—"}</div>
-        </div>
-        <div className={styles.kv}>
-          <div className={styles.kvLabel}>In the ERTH pool</div>
-          <div className={styles.kvValue}>
-            {pool ? `${fmt(pool.tokenReserve, UANML)} ANML against ${fmt(pool.erthReserve, UERTH)} ERTH` : pool === null ? "No pool" : "—"}
-          </div>
-        </div>
-        <div className={styles.kv}>
-          <div className={styles.kvLabel}>Registered humans</div>
-          <div className={styles.kvValue}>
-            {humans !== null ? humans.toLocaleString() : "—"}{" "}
-            <Link className={styles.link} to="/explorer/registrations">
-              by country →
+      <div className={styles.grid2}>
+        <section className="card">
+          <div className="card-header">
+            <div>
+              <h2 className="card-title">ERTH / ANML Pool</h2>
+              <div className="card-subtitle">Where the 1 ERTH/sec Individual buyback executes</div>
+            </div>
+            <Link to="/markets" className="inline-link" style={{ fontSize: 13.5 }}>
+              Markets →
             </Link>
           </div>
-        </div>
-        <p className={forms.note}>
-          Supply is everything minted by claims and registrations less what the buyback has burned.
-          The buyback spends the individual pillar&apos;s emission on ANML from the pool and burns
-          it; see <Link className={styles.link} to="/explorer/burns">burns</Link> for its history.
-        </p>
-      </div>
+          {data.pool ? (
+            <div className="kv-list">
+              <div className="kv-row">
+                <span className="kv-label">Pool ID</span>
+                <span className="kv-value mono">#{data.pool.id}</span>
+              </div>
+              <div className="kv-row">
+                <span className="kv-label">ERTH Reserve</span>
+                <span className="kv-value">{formatAmount(data.pool.erthReserve, UERTH)} ERTH</span>
+              </div>
+              <div className="kv-row">
+                <span className="kv-label">ANML Reserve</span>
+                <span className="kv-value">{formatAmount(data.pool.tokenReserve, UANML)} ANML</span>
+              </div>
+              <div className="kv-row">
+                <span className="kv-label">14-day Volume</span>
+                <span className="kv-value">{formatAmount(data.pool.volumeErth, UERTH)} ERTH</span>
+              </div>
+            </div>
+          ) : (
+            <div className="empty-state">{data.loading ? "Loading pool…" : "ERTH/ANML pool not found."}</div>
+          )}
+        </section>
 
-      <BuyAnml />
+        <section className="card">
+          <div className="card-header">
+            <div>
+              <h2 className="card-title">How ANML Works</h2>
+              <div className="card-subtitle">Guaranteed by protocol rule—never a grant</div>
+            </div>
+          </div>
+          <div className="kv-list">
+            <div className="kv-row">
+              <span className="kv-label">Daily mint</span>
+              <span className="kv-value">1 ANML per registered human per UTC day (claim up to 7-day runs in one proof)</span>
+            </div>
+            <div className="kv-row">
+              <span className="kv-label">Buyback stream</span>
+              <span className="kv-value">1 ERTH/sec (86,400 ERTH/day) buys ANML and burns it permanently</span>
+            </div>
+            <div className="kv-row">
+              <span className="kv-label">Privacy guarantee</span>
+              <span className="kv-value">Bank send restrictions keep ANML strictly shielded; claims use anonymous membership proofs</span>
+            </div>
+            <div className="kv-row">
+              <span className="kv-label">Burn history</span>
+              <span className="kv-value">
+                <Link to="/explorer/burns" className="inline-link">Inspect all on-chain burns →</Link>
+              </span>
+            </div>
+          </div>
+        </section>
+      </div>
     </div>
   );
-};
-
-export default Anml;
+}
