@@ -1,0 +1,3 @@
+# Compatible with asdf and mise.
+# Regenerating scripts/gen-dex-vectors.sh additionally requires golang 1.25.10.
+nodejs 22

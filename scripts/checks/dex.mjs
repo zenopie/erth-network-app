@@ -2,15 +2,59 @@ import { check, done, stubLcd } from "./lib.mjs";
 import W from "../fixtures/dex-swaps.json";
 import * as dex from "../../src/chain/dex.js";
 
-for (const v of W.vectors ?? []) {
-  if (v.direction === "hub_to_token") {
-    const r = dex.exactHubToToken(v.reserve_erth, v.reserve_token, v.amount_in, v.swap_fee);
-    check(`hub->token ${v.name ?? v.amount_in}`, r.out.toString() === String(v.amount_out));
-  } else if (v.direction === "token_to_hub") {
-    const r = dex.exactTokenToHub(v.reserve_erth, v.reserve_token, v.amount_in, v.swap_fee);
-    check(`token->hub ${v.name ?? v.amount_in}`, r.out.toString() === String(v.amount_out));
+const fees = W.fees ?? [];
+const hops = W.hops ?? [];
+const twoHops = W.two_hop ?? [];
+check("golden fixture loaded (fees, hops, two_hop)", fees.length > 0 && hops.length > 0 && twoHops.length > 0);
+
+let feeMismatches = 0;
+for (const v of fees) {
+  const got = dex.exactFee(v.amount, v.fee);
+  if (got.toString() !== String(v.fee_of)) {
+    feeMismatches++;
+    console.error(`  fee mismatch fee=${v.fee} amt=${v.amount}: got=${got} want=${v.fee_of}`);
   }
 }
+check(`exactFee matches chain across ${fees.length} golden vectors`, feeMismatches === 0);
+
+let hopMismatches = 0;
+for (const v of hops) {
+  const r =
+    v.dir === "hub_for_token"
+      ? dex.exactHubToToken(v.reserve_erth, v.reserve_token, v.amount_in, v.fee)
+      : dex.exactTokenToHub(v.reserve_erth, v.reserve_token, v.amount_in, v.fee);
+  if (
+    r.out.toString() !== String(v.amount_out) ||
+    r.fee.toString() !== String(v.fee_erth) ||
+    r.burn.toString() !== String(v.burn)
+  ) {
+    hopMismatches++;
+    console.error(
+      `  hop mismatch ${v.dir} fee=${v.fee} in=${v.amount_in}: got=(out=${r.out},fee=${r.fee},burn=${r.burn}) want=(${v.amount_out},${v.fee_erth},${v.burn})`,
+    );
+  }
+}
+check(`single-hop swaps match chain across ${hops.length} golden vectors`, hopMismatches === 0);
+
+let twoHopMismatches = 0;
+for (const v of twoHops) {
+  const h1 = dex.exactTokenToHub(v.in_pool_erth, v.in_pool_token, v.amount_in, v.fee);
+  const h2 = dex.exactHubToToken(v.out_pool_erth, v.out_pool_token, h1.out, v.fee);
+  const fee = h1.fee + h2.fee;
+  const burn = h1.burn + h2.burn;
+  if (
+    h1.out.toString() !== String(v.mid) ||
+    h2.out.toString() !== String(v.amount_out) ||
+    fee.toString() !== String(v.fee_erth) ||
+    burn.toString() !== String(v.burn)
+  ) {
+    twoHopMismatches++;
+    console.error(
+      `  two-hop mismatch fee=${v.fee} in=${v.amount_in}: got=(mid=${h1.out},out=${h2.out},fee=${fee},burn=${burn}) want=(${v.mid},${v.amount_out},${v.fee_erth},${v.burn})`,
+    );
+  }
+}
+check(`two-hop routes match chain across ${twoHops.length} golden vectors`, twoHopMismatches === 0);
 
 const baseRoutes = {
   "/earth/dex/v1/pool": {

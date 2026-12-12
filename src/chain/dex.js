@@ -117,33 +117,58 @@ export function parseDec18(s) {
   return BigInt(m[1]) * DEC_SCALE + BigInt(frac);
 }
 
+/**
+ * Mirrors x/dex/keeper/amm.go `feeOf`:
+ *   LegacyNewDecFromInt(amount).Mul(swapFee).Quo(100).Ceil().TruncateInt()
+ * `Quo` rounds at the 18th decimal place half-even before `Ceil`.
+ */
 export function exactFee(amount, swapFee) {
   const amt = BigInt(amount);
   const dec = typeof swapFee === "bigint" ? swapFee : parseDec18(swapFee);
   if (amt <= 0n || dec === null || dec <= 0n) return 0n;
-  return (amt * dec) / (HUNDRED * DEC_SCALE);
+  const prod = amt * dec;
+  const q = prod / HUNDRED;
+  const r = prod % HUNDRED;
+  const twice = r * 2n;
+  const atto = twice > HUNDRED || (twice === HUNDRED && (q & 1n) === 1n) ? q + 1n : q;
+  const whole = atto / DEC_SCALE;
+  const frac = atto % DEC_SCALE;
+  return frac > 0n ? whole + 1n : whole;
+}
+
+/**
+ * Mirrors x/dex/keeper/amm.go `splitFee`: odd unit goes to the burn so
+ * burn + pool == fee exactly and rounding never favours a recipient over burn.
+ */
+export function splitFee(fee) {
+  const f = BigInt(fee);
+  if (f <= 0n) return { burn: 0n, pool: 0n };
+  const burn = (f + 1n) / 2n;
+  return { burn, pool: f - burn };
 }
 
 export function exactHubToToken(reserveErth, reserveToken, erthIn, swapFee) {
   const re = BigInt(reserveErth);
   const rt = BigInt(reserveToken);
   const amt = BigInt(erthIn);
-  if (re <= 0n || rt <= 0n || amt <= 0n) return { out: 0n, fee: 0n };
+  if (re <= 0n || rt <= 0n || amt <= 0n) return { out: 0n, fee: 0n, burn: 0n };
   const fee = exactFee(amt, swapFee);
+  const { burn } = splitFee(fee);
   const effective = amt - fee;
-  if (effective <= 0n) return { out: 0n, fee };
+  if (effective <= 0n) return { out: 0n, fee, burn };
   const out = (effective * rt) / (re + effective);
-  return { out, fee };
+  return { out, fee, burn };
 }
 
 export function exactTokenToHub(reserveErth, reserveToken, tokenIn, swapFee) {
   const re = BigInt(reserveErth);
   const rt = BigInt(reserveToken);
   const amt = BigInt(tokenIn);
-  if (re <= 0n || rt <= 0n || amt <= 0n) return { out: 0n, fee: 0n };
+  if (re <= 0n || rt <= 0n || amt <= 0n) return { out: 0n, fee: 0n, burn: 0n };
   const gross = (amt * re) / (rt + amt);
   const fee = exactFee(gross, swapFee);
-  return { out: gross - fee, fee };
+  const { burn } = splitFee(fee);
+  return { out: gross - fee, fee, burn };
 }
 
 export async function simulateSwapExactIn(amountIn, denomIn, denomOut) {
@@ -176,14 +201,14 @@ export async function quoteSwap(amountIn, denomIn, denomOut) {
   if (denomIn === UERTH) {
     const p = byToken.get(denomOut);
     if (!p) return null;
-    const { out, fee } = exactHubToToken(p.erthReserve, p.tokenReserve, amt, feeStr);
-    return { outputAmount: out.toString(), feeErth: fee.toString(), burnedErth: (fee / 2n).toString() };
+    const { out, fee, burn } = exactHubToToken(p.erthReserve, p.tokenReserve, amt, feeStr);
+    return { outputAmount: out.toString(), feeErth: fee.toString(), burnedErth: burn.toString() };
   }
   if (denomOut === UERTH) {
     const p = byToken.get(denomIn);
     if (!p) return null;
-    const { out, fee } = exactTokenToHub(p.erthReserve, p.tokenReserve, amt, feeStr);
-    return { outputAmount: out.toString(), feeErth: fee.toString(), burnedErth: (fee / 2n).toString() };
+    const { out, fee, burn } = exactTokenToHub(p.erthReserve, p.tokenReserve, amt, feeStr);
+    return { outputAmount: out.toString(), feeErth: fee.toString(), burnedErth: burn.toString() };
   }
   const pIn = byToken.get(denomIn);
   const pOut = byToken.get(denomOut);
@@ -194,6 +219,6 @@ export async function quoteSwap(amountIn, denomIn, denomOut) {
   return {
     outputAmount: h2.out.toString(),
     feeErth: fee.toString(),
-    burnedErth: (h1.fee / 2n + h2.fee / 2n).toString(),
+    burnedErth: (h1.burn + h2.burn).toString(),
   };
 }
