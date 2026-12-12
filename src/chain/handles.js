@@ -1,5 +1,6 @@
 import { bech32m } from "@scure/base";
 import { EARTH_API_URL, EARTH_CHAIN_ID, EARTH_LCD_URL } from "./config";
+import { short } from "../utils/format";
 
 /**
  * Handles (x/personhood): a registered human's name in the chain's public
@@ -40,10 +41,7 @@ export function parseHandle(input) {
 }
 
 /** "erthz1abcdefgh…wxyzwxyz" */
-export function truncateAddress(a, head = 14, tail = 8) {
-  const s = String(a ?? "");
-  return s.length <= head + tail + 1 ? s : `${s.slice(0, head)}…${s.slice(-tail)}`;
-}
+export const truncateAddress = (a, head = 14, tail = 8) => short(a, head, tail);
 
 /** An entry's status as of `now` (unix seconds). */
 export function statusAt(e, now) {

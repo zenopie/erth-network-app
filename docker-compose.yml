@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   erth-network-app:
     build:
@@ -7,7 +5,6 @@ services:
       dockerfile: Dockerfile
     ports:
       - "80:80"
-      - "443:443"
     restart: unless-stopped
     container_name: erth-network-app
 

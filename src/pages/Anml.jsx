@@ -3,12 +3,11 @@ import { Link } from "react-router-dom";
 import WalletBanner from "../components/WalletBanner";
 import * as bank from "../chain/bank";
 import * as dex from "../chain/dex";
-import * as explorer from "../chain/explorer";
 import * as personhood from "../chain/personhood";
 import * as shielded from "../chain/shielded";
 import { UANML, UERTH } from "../chain/config";
 import { toMacro } from "../chain/tokens";
-import { formatAmount } from "../utils/formatUtils";
+import { formatAmount } from "../utils/format";
 import styles from "./Pages.module.css";
 
 export default function Anml() {
@@ -21,12 +20,10 @@ export default function Anml() {
       shielded.turnstiles().catch(() => []),
       dex.poolForToken(UANML).catch(() => null),
       personhood.registrationCount().catch(() => null),
-      explorer.burns().catch(() => null),
-    ]).then(([supply, turnstiles, pool, humans, burns]) => {
+    ]).then(([supply, turnstiles, pool, humans]) => {
       if (cancelled) return;
       const anmlTurnstile = (turnstiles ?? []).find((t) => t.denom === UANML) ?? null;
-      const buyback = (burns?.bySource ?? []).find((s) => s.source === "anml_buyback" || s.denom === UANML) ?? null;
-      setData({ loading: false, supply, anmlTurnstile, pool, humans, burns, buyback });
+      setData({ loading: false, supply, anmlTurnstile, pool, humans });
     });
     return () => {
       cancelled = true;

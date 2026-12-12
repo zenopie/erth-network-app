@@ -1,5 +1,6 @@
 import React from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import ProposalStatusPill from "../components/ProposalStatusPill";
 import WalletBanner from "../components/WalletBanner";
 import { ArrowRightIcon } from "../components/Icons";
 import { useLiveNetwork } from "../chain/liveStore";
@@ -51,14 +52,6 @@ function StreamPanel({ title, subtitle, stream }) {
     </div>
   );
 }
-
-const STATUS_LABELS = {
-  PROPOSAL_STATUS_VOTING_PERIOD: { text: "Open for voting", cls: "pill-sprout" },
-  PROPOSAL_STATUS_PASSED: { text: "Passed", cls: "pill-sprout" },
-  PROPOSAL_STATUS_REJECTED: { text: "Rejected", cls: "pill-danger" },
-  PROPOSAL_STATUS_DEPOSIT_PERIOD: { text: "Deposit period", cls: "pill-warn" },
-  PROPOSAL_STATUS_FAILED: { text: "Failed", cls: "pill-danger" },
-};
 
 export default function GovernHub() {
   const net = useLiveNetwork();
@@ -189,26 +182,20 @@ export default function GovernHub() {
             ) : net.proposals.length === 0 ? (
               <div className="card empty-state">No chain proposals submitted yet.</div>
             ) : (
-              net.proposals.map((p) => {
-                const badge = STATUS_LABELS[p.status] ?? {
-                  text: p.status.replace("PROPOSAL_STATUS_", ""),
-                  cls: "pill-neutral",
-                };
-                return (
-                  <div key={p.id} className={styles.proposalCard}>
-                    <div className={styles.proposalTop}>
-                      <span className={styles.proposalId}>Proposal #{p.id}</span>
-                      <span className={`pill ${badge.cls}`}>{badge.text}</span>
-                    </div>
-                    <div className={styles.proposalTitle}>{p.title}</div>
-                    {p.summary && (
-                      <p className={styles.proposalSummary}>
-                        {p.summary.length > 260 ? `${p.summary.slice(0, 260)}…` : p.summary}
-                      </p>
-                    )}
+              net.proposals.map((p) => (
+                <div key={p.id} className={styles.proposalCard}>
+                  <div className={styles.proposalTop}>
+                    <span className={styles.proposalId}>Proposal #{p.id}</span>
+                    <ProposalStatusPill status={p.status} />
                   </div>
-                );
-              })
+                  <div className={styles.proposalTitle}>{p.title}</div>
+                  {p.summary && (
+                    <p className={styles.proposalSummary}>
+                      {p.summary.length > 260 ? `${p.summary.slice(0, 260)}…` : p.summary}
+                    </p>
+                  )}
+                </div>
+              ))
             )}
           </div>
           <div style={{ marginTop: 18 }}>

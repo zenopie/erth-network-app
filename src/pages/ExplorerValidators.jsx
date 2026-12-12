@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import * as explorer from "../chain/explorer";
 import { UERTH } from "../chain/config";
-import { formatAmount } from "../utils/formatUtils";
+import { formatAmount } from "../utils/format";
 import { SearchBar, short } from "../components/ExplorerBits";
 
 export default function ExplorerValidators() {
@@ -12,9 +12,9 @@ export default function ExplorerValidators() {
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([explorer.validators(), explorer.signingContext()])
-      .then(([vs, ctx]) => {
-        if (!cancelled) setData(explorer.validatorRows(vs, ctx));
+    explorer.validators()
+      .then((res) => {
+        if (!cancelled) setData(res);
       })
       .catch((err) => !cancelled && setError(err.message));
     return () => {

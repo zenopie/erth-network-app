@@ -1,20 +1,18 @@
-import React, { useMemo, useState } from "react";
+import React, { useMemo } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import SwapQuoteCard from "../components/SwapQuoteCard";
 import WalletBanner from "../components/WalletBanner";
 import { ArrowRightIcon } from "../components/Icons";
-import {
-  formatApr,
-  formatCompactReserve,
-  useLiveNetwork,
-} from "../chain/liveStore";
+import { UERTH } from "../chain/config";
+import { useLiveNetwork } from "../chain/liveStore";
+import { logoOf, symbolOf } from "../chain/tokens";
+import { formatApr, formatCompactReserve } from "../utils/format";
 import styles from "./Pages.module.css";
 
 export default function Earn() {
   const net = useLiveNetwork();
   const [params, setParams] = useSearchParams();
   const tab = params.get("tab") === "liquidity" ? "liquidity" : "stake";
-  const [quoteIn, setQuoteIn] = useState("100");
-  const [erthToToken, setErthToToken] = useState(true);
 
   const setTab = (next) => {
     setParams(next === "liquidity" ? { tab: "liquidity" } : {}, { replace: true });
@@ -25,25 +23,6 @@ export default function Earn() {
       .filter((v) => v.status === "BOND_STATUS_BONDED" || v.bonded)
       .sort((a, b) => Number(b.tokens ?? 0) - Number(a.tokens ?? 0));
   }, [net.validators]);
-
-  const primaryPool = net.pools[0] ?? null;
-  const primarySym = primaryPool
-    ? primaryPool.tokenDenom.replace(/^u/, "").toUpperCase()
-    : "ANML";
-
-  // Simple constant-product preview quote for the primary pool
-  const previewOut = useMemo(() => {
-    if (!primaryPool) return null;
-    const amt = parseFloat(quoteIn);
-    if (!Number.isFinite(amt) || amt <= 0) return null;
-    const rE = Number(primaryPool.erthReserve ?? 0) / 1e6;
-    const rT = Number(primaryPool.tokenReserve ?? 0) / 1e6;
-    if (!(rE > 0 && rT > 0)) return null;
-    const feeFactor = 1 - (net.swapFeePercent ?? 0.3) / 100;
-    const dx = amt * feeFactor;
-    const out = erthToToken ? (rT * dx) / (rE + dx) : (rE * dx) / (rT + dx);
-    return out;
-  }, [primaryPool, quoteIn, erthToToken, net.swapFeePercent]);
 
   return (
     <div className="page-wrap">
@@ -223,16 +202,13 @@ export default function Earn() {
                 <div className="empty-state">No pools listed yet.</div>
               ) : (
                 net.pools.map((pool) => {
-                  const sym = pool.tokenDenom.replace(/^u/, "").toUpperCase();
+                  const sym = symbolOf(pool.tokenDenom);
                   const apr = net.poolAprs[pool.id];
                   return (
                     <div key={pool.id} className={styles.poolRow}>
                       <div className="pair-mark">
-                        <img src="/images/erth.png" alt="ERTH" />
-                        <img
-                          src={sym === "ANML" ? "/images/anml.png" : "/images/erth.png"}
-                          alt={sym}
-                        />
+                        <img src={logoOf(UERTH)} alt="ERTH" />
+                        <img src={logoOf(pool.tokenDenom)} alt={sym} />
                       </div>
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ fontWeight: 700, fontSize: 17 }}>
@@ -263,58 +239,12 @@ export default function Earn() {
             </div>
           </div>
 
-          {primaryPool && (
-            <div className="card card-pad">
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, marginBottom: 16 }}>
-                <div>
-                  <div className="card-title">Live Swap Quote Preview</div>
-                  <div className="card-subtitle">
-                    Read-only estimate on ERTH / {primarySym} · execute privately in Earth Wallet
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => setErthToToken((v) => !v)}
-                >
-                  Flip {erthToToken ? `ERTH → ${primarySym}` : `${primarySym} → ERTH`}
-                </button>
-              </div>
-              <div className={styles.simGrid}>
-                <div className={styles.field}>
-                  <span className={styles.fieldLabel}>
-                    You pay ({erthToToken ? "ERTH" : primarySym})
-                  </span>
-                  <input
-                    type="number"
-                    min="0"
-                    step="any"
-                    value={quoteIn}
-                    onChange={(e) => setQuoteIn(e.target.value)}
-                    className={styles.input}
-                  />
-                </div>
-                <div className={styles.field}>
-                  <span className={styles.fieldLabel}>
-                    Estimated output ({erthToToken ? primarySym : "ERTH"})
-                  </span>
-                  <div className={styles.simResult} style={{ marginTop: 0, height: 42, padding: "0 14px" }}>
-                    <span className={styles.simOutput}>
-                      {previewOut != null
-                        ? previewOut.toLocaleString(undefined, { maximumFractionDigits: 4 })
-                        : "—"}
-                    </span>
-                  </div>
-                </div>
-                <div className={styles.field}>
-                  <span className={styles.fieldLabel}>Fee</span>
-                  <div className={styles.simResult} style={{ marginTop: 0, height: 42, padding: "0 14px" }}>
-                    <span>{net.swapFeePercent}%</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
+          <SwapQuoteCard
+            pools={net.pools}
+            swapFeePercent={net.swapFeePercent}
+            title="Live Swap Quote Preview"
+            subtitle="Exact read-only quote via x/dex · execute privately in Earth Wallet"
+          />
         </div>
       )}
 

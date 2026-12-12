@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import * as explorer from "../chain/explorer";
 import { symbolOf } from "../chain/tokens";
-import { formatAmount } from "../utils/formatUtils";
+import { formatAmount } from "../utils/format";
 import { CopyButton, formatDateTime, Row, SearchBar, short } from "../components/ExplorerBits";
 import styles from "./Pages.module.css";
 

@@ -5,7 +5,7 @@ import * as shielded from "../chain/shielded";
 import * as shieldedStaking from "../chain/shieldedStaking";
 import { UERTH } from "../chain/config";
 import { symbolOf } from "../chain/tokens";
-import { formatAmount } from "../utils/formatUtils";
+import { formatAmount } from "../utils/format";
 import { CopyButton, SearchBar, short } from "../components/ExplorerBits";
 
 const REFRESH_MS = 10000;

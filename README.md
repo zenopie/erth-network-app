@@ -15,7 +15,9 @@ By keeping the web interface strictly read-only:
 
 ## Routes
 
-- `/` — Flagship landing page with live chain metrics, interactive Earth Wallet preview, the Four Pillars, on-device PoP explainer, privacy boundary, and mobile app download showcase (`/#get-app`)
+- `/` — Flagship landing page with live chain metrics, interactive Earth Wallet preview, the Four Pillars, privacy boundary, and mobile app download showcase (`/#get-app`)
+- `/earn` — Live staking APR, active validators, liquidity pools, and exact swap quote preview (`?tab=liquidity`)
+- `/govern` — Unified governance hub for Caretaker Fund, Groundworks Fund, and chain proposals (`?tab=groundworks`, `?tab=proposals`)
 - `/network` — Unified live network overview
 - `/anml` — ANML supply, shielded turnstile, spot price, and daily buyback-burn details
 - `/markets` — Hub-and-spoke AMM pools, APR breakdown, read-only swap quote simulator, POL schedules, and auction status
@@ -49,7 +51,8 @@ EARTH_LCD=https://lcd.erth.network EARTH_RPC=https://rpc.erth.network EARTH_API=
 | `VITE_EARTH_LCD` | Production LCD endpoint | `https://lcd.erth.network` |
 | `VITE_EARTH_RPC` | Production CometBFT RPC | `https://rpc.erth.network` |
 | `VITE_EARTH_API` | Privacy backend (handle directory stream) | `https://api.erth.network` |
-| `VITE_PLAY_STORE_URL` | Direct Google Play link for Earth Wallet | Docs install guide |
-| `VITE_APP_STORE_URL` | Direct Apple App Store link for Earth Wallet | Docs install guide |
+| `VITE_PLAY_STORE_URL` | Direct Google Play link for Earth Wallet | Google Play Store listing |
+| `VITE_APP_STORE_URL` | Direct Apple App Store link for Earth Wallet | Empty (falls back to `VITE_MOBILE_RELEASES_URL`) |
+| `VITE_MOBILE_RELEASES_URL` | Fallback mobile releases URL | `https://github.com/zenopie/earth-network-mobile/releases` |
 | `VITE_DOCS_URL` | Documentation URL | `https://docs.erth.network` |
 | `VITE_GITHUB_URL` | Chain repository URL | `https://github.com/zenopie/earth-network-chain` |

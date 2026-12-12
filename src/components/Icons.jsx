@@ -41,41 +41,10 @@ export const LockIcon = ({ size = 18, className }) => (
   </svg>
 );
 
-export const EyeIcon = ({ size = 18, className }) => (
-  <svg {...base(size, className)}>
-    <path d="M2 12s3.8-6.5 10-6.5S22 12 22 12s-3.8 6.5-10 6.5S2 12 2 12Z" />
-    <circle cx="12" cy="12" r="3" />
-  </svg>
-);
-
-export const PassportIcon = ({ size = 20, className }) => (
-  <svg {...base(size, className)}>
-    <rect x="4" y="3" width="16" height="18" rx="2.5" />
-    <circle cx="12" cy="10.5" r="3.2" />
-    <path d="M8.8 10.5h6.4" />
-    <path d="M12 7.3a5 5 0 0 1 0 6.4" />
-    <path d="M9 17h6" />
-  </svg>
-);
-
 export const PhoneIcon = ({ size = 18, className }) => (
   <svg {...base(size, className)}>
     <rect x="6" y="2.5" width="12" height="19" rx="2.5" />
     <path d="M11 18h2" />
-  </svg>
-);
-
-export const CpuIcon = ({ size = 20, className }) => (
-  <svg {...base(size, className)}>
-    <rect x="6" y="6" width="12" height="12" rx="2" />
-    <rect x="9.5" y="9.5" width="5" height="5" rx="0.8" />
-    <path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4" />
-  </svg>
-);
-
-export const SparkIcon = ({ size = 20, className }) => (
-  <svg {...base(size, className)}>
-    <path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M18.4 5.6l-2.8 2.8M8.4 15.6l-2.8 2.8" />
   </svg>
 );
 
@@ -119,13 +88,6 @@ export const GlobeIcon = ({ size = 18, className }) => (
   </svg>
 );
 
-export const BlocksIcon = ({ size = 18, className }) => (
-  <svg {...base(size, className)}>
-    <path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z" />
-    <path d="M12 12 20 7.5M12 12v9M12 12 4 7.5" />
-  </svg>
-);
-
 export const UsersIcon = ({ size = 18, className }) => (
   <svg {...base(size, className)}>
     <circle cx="9" cy="8" r="3.2" />
@@ -138,19 +100,6 @@ export const UsersIcon = ({ size = 18, className }) => (
 export const FlameIcon = ({ size = 18, className }) => (
   <svg {...base(size, className)}>
     <path d="M12 3c.5 3.2-2.5 5-2.5 8a3.5 3.5 0 0 0 7 0c0-2-1-3.5-1.5-4.5 2.4 1.2 4 3.7 4 6.5a7 7 0 1 1-14 0c0-4 3-7 7-10Z" />
-  </svg>
-);
-
-export const ScaleIcon = ({ size = 18, className }) => (
-  <svg {...base(size, className)}>
-    <path d="M12 3v18M5 7h14M6 7 3.5 13h5L6 7ZM18 7l-2.5 6h5L18 7ZM8 21h8" />
-  </svg>
-);
-
-export const TerminalIcon = ({ size = 18, className }) => (
-  <svg {...base(size, className)}>
-    <rect x="3" y="4" width="18" height="16" rx="2.5" />
-    <path d="m7.5 10 3 2.5-3 2.5M12.5 15h4" />
   </svg>
 );
 

@@ -5,7 +5,7 @@ import * as explorer from "../chain/explorer";
 import * as staking from "../chain/staking";
 import { UERTH } from "../chain/config";
 import { logoOf, symbolOf } from "../chain/tokens";
-import { formatAmount } from "../utils/formatUtils";
+import { formatAmount } from "../utils/format";
 import { CopyButton, SearchBar, short } from "../components/ExplorerBits";
 import styles from "./Pages.module.css";
 

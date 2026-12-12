@@ -1,13 +1,12 @@
 import React, { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import AllocationSlateTable from "../components/AllocationSlateTable";
 import WalletBanner from "../components/WalletBanner";
 import * as allocation from "../chain/allocation";
 import * as assembly from "../chain/assembly";
 import * as shieldedStaking from "../chain/shieldedStaking";
 import { UERTH } from "../chain/config";
-import { byBigDesc, percentString } from "../chain/tokens";
-import { formatAmount } from "../utils/formatUtils";
-import { short } from "../components/ExplorerBits";
+import { byBigDesc } from "../chain/tokens";
+import { formatAmount } from "../utils/format";
 import styles from "./Pages.module.css";
 
 export default function GroundworksFund() {
@@ -80,62 +79,15 @@ export default function GroundworksFund() {
         </div>
       </div>
 
-      <section className={`card ${styles.sectionGap}`}>
-        <div className="card-header">
-          <div>
-            <h2 className="card-title">Allocation Slate</h2>
-            <div className="card-subtitle">Live weights and accrued ERTH across Groundworks options</div>
-          </div>
-        </div>
-        {options.length ? (
-          <div className="table-scroll">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>ID</th>
-                  <th>Option</th>
-                  <th>Recipient</th>
-                  <th className="num">Weight</th>
-                  <th className="num">Share</th>
-                  <th className="num">Accrued ERTH</th>
-                </tr>
-              </thead>
-              <tbody>
-                {options.map((o) => {
-                  const pct = percentString(o.amountAllocated, view?.totalWeight ?? "0") ?? "0.0";
-                  return (
-                    <tr key={o.id}>
-                      <td className="mono">#{o.id}</td>
-                      <td>
-                        <div style={{ fontWeight: 600 }}>{o.description || o.handler || `Option #${o.id}`}</div>
-                        <div style={{ width: 160, marginTop: 6 }}>
-                          <div className="bar-track">
-                            <div className="bar-fill" style={{ width: `${Math.min(100, Number(pct))}%` }} />
-                          </div>
-                        </div>
-                      </td>
-                      <td className="mono" style={{ fontSize: 13 }}>
-                        {o.recipient ? (
-                          <Link className="inline-link" to={`/explorer/account/${o.recipient}`}>
-                            {short(o.recipient, 12, 6)}
-                          </Link>
-                        ) : (
-                          <span className="pill pill-neutral">{o.handler || "Integrated"}</span>
-                        )}
-                      </td>
-                      <td className="num">{formatAmount(o.amountAllocated, UERTH)}</td>
-                      <td className="num" style={{ fontWeight: 600 }}>{pct}%</td>
-                      <td className="num">{formatAmount(o.accumulated, UERTH)} ERTH</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <div className="empty-state">{loading ? "Loading Groundworks options…" : "No active options."}</div>
-        )}
-      </section>
+      <AllocationSlateTable
+        subtitle="Live weights and accrued ERTH across Groundworks options"
+        options={options}
+        totalWeight={view?.totalWeight}
+        loading={loading}
+        loadingLabel="Loading Groundworks options…"
+        showWeight
+        className={styles.sectionGap}
+      />
     </div>
   );
 }

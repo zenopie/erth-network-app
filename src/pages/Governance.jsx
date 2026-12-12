@@ -1,28 +1,13 @@
 import React, { useEffect, useState } from "react";
+import ProposalStatusPill from "../components/ProposalStatusPill";
 import WalletBanner from "../components/WalletBanner";
 import * as assembly from "../chain/assembly";
 import * as gov from "../chain/gov";
 import { UERTH } from "../chain/config";
 import { percentString, sumBig } from "../chain/tokens";
-import { formatAmount } from "../utils/formatUtils";
+import { formatAmount } from "../utils/format";
 import { formatDateTime } from "../components/ExplorerBits";
 import styles from "./Pages.module.css";
-
-function statusPill(status) {
-  switch (status) {
-    case "PROPOSAL_STATUS_VOTING_PERIOD":
-      return <span className="pill pill-sprout">Voting Open</span>;
-    case "PROPOSAL_STATUS_PASSED":
-      return <span className="pill pill-sprout">Passed</span>;
-    case "PROPOSAL_STATUS_REJECTED":
-    case "PROPOSAL_STATUS_FAILED":
-      return <span className="pill pill-danger">{status.replace("PROPOSAL_STATUS_", "")}</span>;
-    case "PROPOSAL_STATUS_DEPOSIT_PERIOD":
-      return <span className="pill pill-warn">Deposit Period</span>;
-    default:
-      return <span className="pill pill-neutral">{status.replace("PROPOSAL_STATUS_", "")}</span>;
-  }
-}
 
 export default function Governance() {
   const [items, setItems] = useState([]);
@@ -132,7 +117,7 @@ export default function Governance() {
                       <span key={i} className="pill pill-neutral mono">{m}</span>
                     ))}
                   </div>
-                  {statusPill(p.status)}
+                  <ProposalStatusPill status={p.status} />
                 </div>
 
                 <h2 className={styles.proposalTitle}>{p.title}</h2>

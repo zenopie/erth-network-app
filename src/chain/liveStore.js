@@ -182,24 +182,7 @@ export function deriveMetrics(s) {
   return { stakingApr, lpOptionShare, poolAprs, bestPoolApr };
 }
 
-export function formatApr(ratio) {
-  if (ratio == null || !Number.isFinite(ratio)) return "—";
-  const pct = ratio * 100;
-  if (pct === 0) return "0%";
-  if (pct < 0.01) return "<0.01%";
-  if (pct < 1) return `${pct.toFixed(2)}%`;
-  if (pct < 100) return `${pct.toFixed(1)}%`;
-  return `${Math.round(pct).toLocaleString()}%`;
-}
-
-export function formatCompactReserve(raw, decimals = 6) {
-  const n = Number(raw ?? 0) / Math.pow(10, decimals);
-  if (!Number.isFinite(n)) return "—";
-  if (n >= 1e9) return `${(n / 1e9).toFixed(1)}B`;
-  if (n >= 1e6) return `${(n / 1e6).toFixed(1)}M`;
-  if (n >= 1e4) return `${(n / 1e3).toFixed(1)}K`;
-  return Math.round(n).toLocaleString();
-}
+export { formatApr, formatCompactReserve } from "../utils/format";
 
 export function useLiveNetwork() {
   const [snap, setSnap] = useState(state);

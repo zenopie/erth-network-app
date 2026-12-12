@@ -4,8 +4,8 @@ import { UANML, UERTH } from "./config";
  * Static display metadata and exact integer formatting for chain denoms.
  */
 export const TOKENS = {
-  [UERTH]: { symbol: "ERTH", decimals: 6, logo: "/images/coin/ERTH.png" },
-  [UANML]: { symbol: "ANML", decimals: 6, logo: "/images/coin/ANML.png" },
+  [UERTH]: { symbol: "ERTH", decimals: 6, logo: "/images/erth.png" },
+  [UANML]: { symbol: "ANML", decimals: 6, logo: "/images/anml.png" },
 };
 
 export const GENERIC_LOGO = "/images/coin/generic.svg";

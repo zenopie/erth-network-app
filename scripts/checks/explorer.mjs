@@ -125,7 +125,9 @@ check("search routes an uppercase address to its canonical account",
   check("explorer has no search by address", typeof ex.txsForAddress === "undefined");
   {
     const fs = await import("node:fs");
-    const src = ["src/chain/explorer.js", "src/pages/ExplorerAccount.jsx"].map((f) => fs.readFileSync(f, "utf8")).join("\n");
+    const src = ["src/chain/explorer.js", "src/chain/explorer/txs.js", "src/pages/ExplorerAccount.jsx"]
+      .map((f) => fs.readFileSync(f, "utf8"))
+      .join("\n");
     check("no message.sender / transfer.recipient query is built",
       !/(message\.sender|transfer\.recipient)\s*=/.test(src.replace(/^\s*\/\/.*$/gm, "")));
   }

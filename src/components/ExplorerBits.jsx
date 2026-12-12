@@ -1,14 +1,11 @@
 import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import * as explorer from "../chain/explorer";
+import { short } from "../utils/format";
 import { CheckIcon, CopyIcon, SearchIcon } from "./Icons";
 import styles from "./ExplorerBits.module.css";
 
-export const short = (s, head = 10, tail = 6) => {
-  if (!s) return "";
-  if (s.length <= head + tail + 1) return s;
-  return `${s.slice(0, head)}…${s.slice(-tail)}`;
-};
+export { short };
 
 export function timeAgo(iso) {
   if (!iso) return "";

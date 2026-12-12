@@ -1,11 +1,12 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useState } from "react";
+import SwapQuoteCard from "../components/SwapQuoteCard";
 import WalletBanner from "../components/WalletBanner";
 import * as allocation from "../chain/allocation";
 import * as apr from "../chain/apr";
 import * as dex from "../chain/dex";
 import { UERTH } from "../chain/config";
-import { logoOf, ratio, symbolOf, toMacro, toMicro } from "../chain/tokens";
-import { formatAmount, formatApr, formatDuration } from "../utils/formatUtils";
+import { logoOf, ratio, symbolOf, toMacro } from "../chain/tokens";
+import { formatAmount, formatApr, formatDuration } from "../utils/format";
 import styles from "./Pages.module.css";
 
 export default function Markets() {
@@ -16,12 +17,6 @@ export default function Markets() {
   const [polBurns, setPolBurns] = useState({});
   const [auction, setAuction] = useState(null);
   const [loading, setLoading] = useState(true);
-
-  // Read-only quote simulator
-  const [fromDenom, setFromDenom] = useState(UERTH);
-  const [toDenom, setToDenom] = useState("");
-  const [amountIn, setAmountIn] = useState("100");
-  const [quote, setQuote] = useState(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -39,7 +34,6 @@ export default function Markets() {
       setUnbondSec(unb);
       setPolBurns(burns ?? {});
       setAuction(auc);
-      if (ps.length && !toDenom) setToDenom(ps[0].tokenDenom);
       if (gw) {
         const lpOpt = gw.options.find((o) => /lp|liquidity/i.test(o.handler || o.description));
         setLpShare(lpOpt ? ratio(lpOpt.amountAllocated, gw.totalWeight) : 0);
@@ -50,27 +44,6 @@ export default function Markets() {
       cancelled = true;
     };
   }, []);
-
-  const denoms = useMemo(() => {
-    const s = [UERTH, ...pools.map((p) => p.tokenDenom)];
-    return [...new Set(s)];
-  }, [pools]);
-
-  useEffect(() => {
-    let cancelled = false;
-    const micro = toMicro(amountIn, fromDenom);
-    if (!toDenom || fromDenom === toDenom || micro === "0") {
-      setQuote(null);
-      return;
-    }
-    dex
-      .quoteSwap(micro, fromDenom, toDenom)
-      .then((q) => !cancelled && setQuote(q))
-      .catch(() => !cancelled && setQuote(null));
-    return () => {
-      cancelled = true;
-    };
-  }, [amountIn, fromDenom, toDenom]);
 
   const totalTvlErth = pools.reduce((acc, p) => acc + toMacro(p.erthReserve, UERTH) * 2, 0);
 
@@ -169,9 +142,9 @@ export default function Markets() {
                         {spot !== null ? `${spot.toLocaleString(undefined, { maximumFractionDigits: 4 })} ERTH` : "—"}
                       </td>
                       <td className="num">{formatAmount(p.volumeErth, UERTH)} ERTH</td>
-                      <td className="num">{rates ? formatApr(rates.fee * 100) : "—"}</td>
+                      <td className="num">{rates ? formatApr(rates.fee) : "—"}</td>
                       <td className="num" style={{ fontWeight: 600, color: "var(--sprout)" }}>
-                        {rates ? formatApr(rates.total * 100) : "—"}
+                        {rates ? formatApr(rates.total) : "—"}
                       </td>
                     </tr>
                   );
@@ -185,69 +158,11 @@ export default function Markets() {
       </section>
 
       {/* Read-only swap quote simulator */}
-      {denoms.length >= 2 && (
-        <section className={`card card-pad ${styles.sectionGap}`}>
-          <h2 className="card-title" style={{ marginBottom: 4 }}>Swap Quote Simulator</h2>
-          <p className="card-subtitle" style={{ marginBottom: 18 }}>
-            Exact read-only quote computed against live pool reserves via <span className="mono">x/dex</span>.
-          </p>
-          <div className={styles.simGrid}>
-            <label className={styles.field}>
-              <span className={styles.fieldLabel}>Amount In</span>
-              <input
-                className={styles.input}
-                value={amountIn}
-                onChange={(e) => setAmountIn(e.target.value)}
-                inputMode="decimal"
-                placeholder="100"
-              />
-            </label>
-            <label className={styles.field}>
-              <span className={styles.fieldLabel}>From</span>
-              <select
-                className={styles.select}
-                value={fromDenom}
-                onChange={(e) => setFromDenom(e.target.value)}
-              >
-                {denoms.map((d) => (
-                  <option key={d} value={d}>{symbolOf(d)}</option>
-                ))}
-              </select>
-            </label>
-            <label className={styles.field}>
-              <span className={styles.fieldLabel}>To</span>
-              <select
-                className={styles.select}
-                value={toDenom}
-                onChange={(e) => setToDenom(e.target.value)}
-              >
-                {denoms.map((d) => (
-                  <option key={d} value={d}>{symbolOf(d)}</option>
-                ))}
-              </select>
-            </label>
-          </div>
-
-          <div className={styles.simResult}>
-            <div>
-              <div className="stat-label">Estimated Output</div>
-              <div className={styles.simOutput}>
-                {quote
-                  ? `${formatAmount(quote.outputAmount, toDenom)} ${symbolOf(toDenom)}`
-                  : fromDenom === toDenom
-                    ? "Pick two different assets"
-                    : "—"}
-              </div>
-            </div>
-            {quote && (
-              <div style={{ display: "flex", gap: 20, flexWrap: "wrap", fontSize: 13.5, color: "var(--ink-secondary)" }}>
-                <span>Fee: <strong>{formatAmount(quote.feeErth, UERTH)} ERTH</strong></span>
-                <span>Burned: <strong>{formatAmount(quote.burnedErth, UERTH)} ERTH</strong></span>
-              </div>
-            )}
-          </div>
-        </section>
-      )}
+      <SwapQuoteCard
+        pools={pools}
+        swapFeePercent={swapFee || null}
+        className={styles.sectionGap}
+      />
 
       {/* Genesis Liquidity Auction (if present) */}
       {auction && auction.status !== "AUCTION_STATUS_UNSPECIFIED" && (

@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import * as explorer from "../chain/explorer";
 import { symbolOf } from "../chain/tokens";
-import { formatAmount } from "../utils/formatUtils";
+import { formatAmount } from "../utils/format";
 import { SearchBar } from "../components/ExplorerBits";
 
 export default function ExplorerBurns() {

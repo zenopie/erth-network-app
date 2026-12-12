@@ -4,7 +4,7 @@ import WalletBanner from "../components/WalletBanner";
 import * as shieldedStaking from "../chain/shieldedStaking";
 import * as staking from "../chain/staking";
 import { UERTH } from "../chain/config";
-import { formatAmount, formatDuration } from "../utils/formatUtils";
+import { formatAmount, formatDuration } from "../utils/format";
 import { formatDateTime, short } from "../components/ExplorerBits";
 
 export default function StakeErth() {

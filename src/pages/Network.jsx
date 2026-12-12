@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import ProposalStatusPill from "../components/ProposalStatusPill";
 import WalletBanner from "../components/WalletBanner";
 import { ArrowRightIcon } from "../components/Icons";
 import * as bank from "../chain/bank";
@@ -12,7 +13,7 @@ import * as shieldedStaking from "../chain/shieldedStaking";
 import * as staking from "../chain/staking";
 import { UANML, UERTH } from "../chain/config";
 import { logoOf, symbolOf } from "../chain/tokens";
-import { formatAmount } from "../utils/formatUtils";
+import { formatAmount } from "../utils/format";
 import styles from "./Pages.module.css";
 
 export default function Network() {
@@ -186,9 +187,7 @@ export default function Network() {
                       <td className="mono">#{p.id}</td>
                       <td>{p.title}</td>
                       <td className="num">
-                        <span className="pill pill-neutral">
-                          {p.status.replace("PROPOSAL_STATUS_", "").replaceAll("_", " ")}
-                        </span>
+                        <ProposalStatusPill status={p.status} />
                       </td>
                     </tr>
                   ))}

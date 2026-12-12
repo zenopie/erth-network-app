@@ -35,4 +35,7 @@ export const PLAY_STORE_URL =
   import.meta.env.VITE_PLAY_STORE_URL ??
   "https://play.google.com/store/apps/details?id=network.erth.wallet";
 export const APP_STORE_URL = import.meta.env.VITE_APP_STORE_URL ?? "";
+export const MOBILE_RELEASES_URL =
+  import.meta.env.VITE_MOBILE_RELEASES_URL ??
+  "https://github.com/zenopie/earth-network-mobile/releases";
 export const MOBILE_APP_URL = import.meta.env.VITE_MOBILE_APP_URL ?? "/#get-app";

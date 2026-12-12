@@ -34,16 +34,30 @@ function toPool(p) {
   };
 }
 
-/** Swap fee as a percent number (e.g. 0.3 for 0.3%). */
-export async function swapFeePercent() {
-  const data = await getOr("/earth/dex/v1/params", null);
-  return Number(data?.params?.swap_fee ?? 0);
+/** Live flat reflexive swap fee details from v1.7.0+, or null if unavailable. */
+export async function swapFee() {
+  const data = await getOr("/earth/dex/v1/swap_fee", null);
+  if (!data?.swap_fee) return null;
+  return {
+    swapFee: data.swap_fee,
+    minSwapFee: data.min_swap_fee ?? null,
+    maxSwapFee: data.max_swap_fee ?? null,
+    dailyFeeVolume: data.daily_fee_volume ?? "0",
+  };
 }
 
-/** The swap fee exactly as the chain holds it (a decimal string), or null. */
+/** The live swap fee exactly as the chain holds it (a decimal string), or null. */
 export async function swapFeeDec() {
+  const live = await getOr("/earth/dex/v1/swap_fee", null);
+  if (live?.swap_fee != null && live.swap_fee !== "") return live.swap_fee;
   const data = await getOr("/earth/dex/v1/params", null);
   return data?.params?.swap_fee ?? null;
+}
+
+/** Swap fee as a percent number (e.g. 0.3 for 0.3%). */
+export async function swapFeePercent() {
+  const dec = await swapFeeDec();
+  return dec !== null ? Number(dec) : 0;
 }
 
 /** How long withdrawn LP shares are escrowed before they pay out, in seconds. */
@@ -133,13 +147,17 @@ export function exactTokenToHub(reserveErth, reserveToken, tokenIn, swapFee) {
 }
 
 export async function simulateSwapExactIn(amountIn, denomIn, denomOut) {
-  const q = `denom_in=${encodeURIComponent(denomIn)}&amount_in=${encodeURIComponent(String(amountIn))}&denom_out=${encodeURIComponent(denomOut)}`;
-  const data = await getOr(`/earth/dex/v1/simulate_swap?${q}`, null);
-  if (!data?.amount_out) return null;
+  const q =
+    `offer_denom=${encodeURIComponent(denomIn)}` +
+    `&offer_amount=${encodeURIComponent(String(amountIn))}` +
+    `&ask_denom=${encodeURIComponent(denomOut)}`;
+  const data = await getOr(`/earth/dex/v1/simulate_swap_exact_in?${q}`, null);
+  const outputAmount = data?.token_out?.amount ?? data?.amount_out;
+  if (!outputAmount) return null;
   return {
-    outputAmount: data.amount_out,
-    feeErth: data.fee_erth ?? "0",
-    burnedErth: data.burned_erth ?? "0",
+    outputAmount,
+    feeErth: data.fee?.amount ?? data.fee_erth ?? "0",
+    burnedErth: data.erth_burned ?? data.burned_erth ?? "0",
   };
 }
 

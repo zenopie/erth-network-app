@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import * as explorer from "../chain/explorer";
 import * as personhood from "../chain/personhood";
 import * as shielded from "../chain/shielded";
+import { EARTH_CHAIN_ID } from "../chain/config";
 import { SearchBar, short, timeAgo } from "../components/ExplorerBits";
 import { FlameIcon, GlobeIcon, ShieldIcon, UsersIcon } from "../components/Icons";
 import styles from "./Pages.module.css";
@@ -85,7 +86,7 @@ export default function Explorer() {
         <div className="stat-card">
           <span className="stat-label">Chain ID</span>
           <span className="stat-value mono" style={{ fontSize: 21 }}>
-            {latest?.chainId ?? "earth-2"}
+            {latest?.chainId ?? EARTH_CHAIN_ID}
           </span>
           <span className="stat-note">Auto-refreshes every 6s</span>
         </div>
