@@ -2,7 +2,9 @@ import React, { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import ErrorBoundary from "./ErrorBoundary";
 import { ArrowUpRightIcon, CloseIcon, MenuIcon } from "./Icons";
-import { DOCS_URL, EARTH_CHAIN_ID, GITHUB_URL, RELEASES_URL } from "../chain/config";
+import { DOCS_URL, EARTH_CHAIN_ID, GITHUB_URL, RELEASES_URL, UERTH } from "../chain/config";
+import { useEarthWallet } from "../wallet/WalletContext";
+import { formatAmount } from "../utils/format";
 import styles from "./AppShell.module.css";
 
 const EARN_PATHS = new Set(["/earn", "/markets", "/stake-erth", "/anml", "/network"]);
@@ -11,6 +13,19 @@ const GOVERN_PATHS = new Set(["/govern", "/governance", "/caretaker-fund", "/gro
 export default function AppShell({ children }) {
   const { pathname, hash } = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
+  const { installed, connected, connecting, account, connect } = useEarthWallet();
+
+  const totalErthMicro = account
+    ? (
+        BigInt(account.shieldedBalances?.[UERTH] ?? "0") +
+        BigInt(account.publicBalances?.[UERTH] ?? "0")
+      ).toString()
+    : "0";
+  const accountLabel = account
+    ? account.handle
+      ? `@${account.handle}`
+      : `${account.address.slice(0, 9)}…${account.address.slice(-4)}`
+    : "";
 
   useEffect(() => {
     setMenuOpen(false);
@@ -45,6 +60,12 @@ export default function AppShell({ children }) {
               Home
             </Link>
             <Link
+              to="/wallet"
+              className={`${styles.navLink} ${pathname === "/wallet" ? styles.navLinkActive : ""}`}
+            >
+              Wallet
+            </Link>
+            <Link
               to="/earn"
               className={`${styles.navLink} ${inEarn ? styles.navLinkActive : ""}`}
             >
@@ -65,9 +86,26 @@ export default function AppShell({ children }) {
           </nav>
 
           <div className={styles.headerActions}>
-            <Link to="/#get-app" className={`btn btn-primary btn-sm ${styles.desktopCta}`}>
-              Get Earth Wallet
-            </Link>
+            {connected ? (
+              <Link to="/wallet" className={styles.walletPill}>
+                <span className={styles.walletDot} />
+                <span>{accountLabel}</span>
+                <span className={styles.walletBal}>{formatAmount(totalErthMicro, UERTH)} ERTH</span>
+              </Link>
+            ) : installed ? (
+              <button
+                type="button"
+                className={`btn btn-primary btn-sm ${styles.desktopCta}`}
+                disabled={connecting}
+                onClick={() => void connect()}
+              >
+                {connecting ? "Connecting…" : "Connect Wallet"}
+              </button>
+            ) : (
+              <Link to="/wallet" className={`btn btn-primary btn-sm ${styles.desktopCta}`}>
+                Connect Wallet
+              </Link>
+            )}
             <button
               type="button"
               className={styles.menuBtn}
@@ -87,6 +125,12 @@ export default function AppShell({ children }) {
           className={`${styles.mobileNavLink} ${pathname === "/" ? styles.mobileNavLinkActive : ""}`}
         >
           Home
+        </Link>
+        <Link
+          to="/wallet"
+          className={`${styles.mobileNavLink} ${pathname === "/wallet" ? styles.mobileNavLinkActive : ""}`}
+        >
+          Wallet
         </Link>
         <Link
           to="/earn"
@@ -122,9 +166,28 @@ export default function AppShell({ children }) {
         </a>
 
         <div className={styles.mobileCtaWrap}>
-          <Link to="/#get-app" className="btn btn-primary btn-lg" style={{ width: "100%" }}>
-            Get Earth Wallet
-          </Link>
+          {connected ? (
+            <Link to="/wallet" className="btn btn-primary btn-lg" style={{ width: "100%" }}>
+              {accountLabel} · {formatAmount(totalErthMicro, UERTH)} ERTH
+            </Link>
+          ) : installed ? (
+            <button
+              type="button"
+              className="btn btn-primary btn-lg"
+              style={{ width: "100%" }}
+              disabled={connecting}
+              onClick={() => {
+                setMenuOpen(false);
+                void connect();
+              }}
+            >
+              {connecting ? "Connecting…" : "Connect Earth Wallet"}
+            </button>
+          ) : (
+            <Link to="/wallet" className="btn btn-primary btn-lg" style={{ width: "100%" }}>
+              Connect Earth Wallet
+            </Link>
+          )}
         </div>
       </div>
 
@@ -145,7 +208,7 @@ export default function AppShell({ children }) {
               </p>
               <div className={styles.footerTrust}>
                 <span className="live-dot" />
-                <span>Read-only · Zero cookies · Zero tracking</span>
+                <span>Direct client-to-chain · Local ZK proofs · Zero tracking</span>
               </div>
             </div>
 

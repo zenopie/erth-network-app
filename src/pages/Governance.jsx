@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import ProposalStatusPill from "../components/ProposalStatusPill";
 import WalletBanner from "../components/WalletBanner";
 import * as assembly from "../chain/assembly";
@@ -7,12 +8,17 @@ import { UERTH } from "../chain/config";
 import { percentString, sumBig } from "../chain/tokens";
 import { formatAmount } from "../utils/format";
 import { formatDateTime } from "../components/ExplorerBits";
+import { useEarthWallet } from "../wallet/WalletContext";
 import styles from "./Pages.module.css";
 
 export default function Governance() {
+  const { connected, voteProposal } = useEarthWallet();
   const [items, setItems] = useState([]);
   const [removals, setRemovals] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [votingId, setVotingId] = useState(null);
+  const [voteNotice, setVoteNotice] = useState(null);
+  const [voteError, setVoteError] = useState("");
 
   useEffect(() => {
     let cancelled = false;
@@ -56,9 +62,21 @@ export default function Governance() {
       </div>
 
       <WalletBanner
-        title="Vote privately in the Human Assembly or with Stake Notes"
-        description="Human Assembly votes and private stake votes are cast with zero-knowledge proofs inside Earth Wallet."
+        title="Vote privately in the Human Assembly directly from your browser"
+        description="Connect Earth Wallet extension to cast anonymous human governance votes with local zero-knowledge proofs."
       />
+
+      {voteError && <div className="banner-error">{voteError}</div>}
+      {voteNotice && (
+        <div className="card card-pad" style={{ marginBottom: 18 }}>
+          Vote cast on Proposal #{voteNotice.proposalId}!{" "}
+          {voteNotice.txHash && (
+            <Link to={`/explorer/tx/${voteNotice.txHash}`} className="inline-link mono">
+              {voteNotice.txHash.slice(0, 14)}… →
+            </Link>
+          )}
+        </div>
+      )}
 
       {removals.length > 0 && (
         <section className={`card ${styles.sectionGap}`}>
@@ -167,6 +185,72 @@ export default function Governance() {
                     </span>
                   )}
                 </div>
+
+                {connected && p.status === "PROPOSAL_STATUS_VOTING_PERIOD" && (
+                  <div
+                    style={{
+                      marginTop: 14,
+                      paddingTop: 14,
+                      borderTop: "1px solid var(--border)",
+                      display: "flex",
+                      gap: 10,
+                      alignItems: "center",
+                      flexWrap: "wrap",
+                    }}
+                  >
+                    <span style={{ fontSize: 13, color: "var(--ink-muted)", marginRight: "auto" }}>
+                      Cast anonymous Human Assembly vote:
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      disabled={votingId === p.id}
+                      onClick={async () => {
+                        setVoteError("");
+                        setVoteNotice(null);
+                        setVotingId(p.id);
+                        try {
+                          const res = await voteProposal({
+                            proposalId: p.id,
+                            option: 1,
+                            round: p.ballot?.round ?? 0,
+                          });
+                          setVoteNotice({ proposalId: p.id, txHash: res?.txHash ?? "" });
+                        } catch (err) {
+                          setVoteError(err instanceof Error ? err.message : String(err));
+                        } finally {
+                          setVotingId(null);
+                        }
+                      }}
+                    >
+                      {votingId === p.id ? "Proving…" : "Vote YES"}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      disabled={votingId === p.id}
+                      onClick={async () => {
+                        setVoteError("");
+                        setVoteNotice(null);
+                        setVotingId(p.id);
+                        try {
+                          const res = await voteProposal({
+                            proposalId: p.id,
+                            option: 2,
+                            round: p.ballot?.round ?? 0,
+                          });
+                          setVoteNotice({ proposalId: p.id, txHash: res?.txHash ?? "" });
+                        } catch (err) {
+                          setVoteError(err instanceof Error ? err.message : String(err));
+                        } finally {
+                          setVotingId(null);
+                        }
+                      }}
+                    >
+                      Vote NO
+                    </button>
+                  </div>
+                )}
               </article>
             );
           })}

@@ -8,10 +8,16 @@ import * as shielded from "../chain/shielded";
 import { UANML, UERTH } from "../chain/config";
 import { toMacro } from "../chain/tokens";
 import { formatAmount } from "../utils/format";
+import { useEarthWallet } from "../wallet/WalletContext";
 import styles from "./Pages.module.css";
 
 export default function Anml() {
   const [data, setData] = useState({ loading: true });
+  const { installed, connected, account, connect, claimAnml } = useEarthWallet();
+  const [claimDays, setClaimDays] = useState(1);
+  const [claiming, setClaiming] = useState(false);
+  const [claimTx, setClaimTx] = useState("");
+  const [claimError, setClaimError] = useState("");
 
   useEffect(() => {
     let cancelled = false;
@@ -48,9 +54,91 @@ export default function Anml() {
       </div>
 
       <WalletBanner
-        title="Claim 1 ANML every day in Earth Wallet"
-        description="Register your ePassport on-device and claim up to 7 days of unclaimed ANML in a single zero-knowledge proof."
+        title="Claim 1 ANML every day directly from this web app"
+        description="Connect Earth Wallet extension (with your passport-registered phrase) to claim up to 7 days of shielded ANML in a single local zero-knowledge proof."
       />
+
+      {connected && (
+        <section className={`card card-pad ${styles.sectionGap}`}>
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: 16,
+              flexWrap: "wrap",
+            }}
+          >
+            <div>
+              <h2 className="card-title" style={{ marginBottom: 4 }}>
+                Claim Daily Shielded ANML
+              </h2>
+              <p className="card-subtitle">
+                Your shielded ANML:{" "}
+                <strong>
+                  {formatAmount(account?.shieldedBalances?.[UANML] ?? "0", UANML)} ANML
+                </strong>{" "}
+                · {account?.isRegistered ? "Verified human ready to claim" : "Import a passport-registered recovery phrase to claim"}
+              </p>
+            </div>
+            <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+              <select
+                className={styles.select}
+                style={{ width: "auto" }}
+                value={claimDays}
+                onChange={(e) => setClaimDays(Number(e.target.value))}
+                aria-label="Days to claim"
+              >
+                {[1, 2, 3, 4, 5, 6, 7].map((d) => (
+                  <option key={d} value={d}>
+                    {d} {d === 1 ? "day" : "days"} ({d} ANML)
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={claiming}
+                onClick={async () => {
+                  setClaimError("");
+                  setClaimTx("");
+                  setClaiming(true);
+                  try {
+                    const res = await claimAnml({ days: claimDays });
+                    setClaimTx(res?.txHash ?? "");
+                  } catch (err) {
+                    setClaimError(err instanceof Error ? err.message : String(err));
+                  } finally {
+                    setClaiming(false);
+                  }
+                }}
+              >
+                {claiming ? "Proving Claim…" : `Claim ${claimDays} ANML`}
+              </button>
+            </div>
+          </div>
+          {claimError && (
+            <div className="banner-error" style={{ marginTop: 12, marginBottom: 0 }}>
+              {claimError}
+            </div>
+          )}
+          {claimTx && (
+            <div style={{ marginTop: 12, fontSize: 13.5 }}>
+              Claim broadcast!{" "}
+              <Link to={`/explorer/tx/${claimTx}`} className="inline-link mono">
+                {claimTx.slice(0, 14)}… →
+              </Link>
+            </div>
+          )}
+        </section>
+      )}
+      {!connected && installed && (
+        <div style={{ marginBottom: 18 }}>
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => void connect()}>
+            Connect Earth Wallet to Claim ANML
+          </button>
+        </div>
+      )}
 
       <div className="stat-grid">
         <div className="stat-card">

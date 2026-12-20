@@ -1,15 +1,23 @@
 import React, { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import AllocationSlateTable from "../components/AllocationSlateTable";
 import WalletBanner from "../components/WalletBanner";
 import * as allocation from "../chain/allocation";
 import * as personhood from "../chain/personhood";
 import { byBigDesc } from "../chain/tokens";
+import { useEarthWallet } from "../wallet/WalletContext";
+import styles from "./Pages.module.css";
 
 export default function CaretakerFund() {
+  const { connected, setCaretaker } = useEarthWallet();
   const [view, setView] = useState(null);
   const [humans, setHumans] = useState(null);
   const [voters, setVoters] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [selectedId, setSelectedId] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [voteTx, setVoteTx] = useState("");
+  const [voteErr, setVoteErr] = useState("");
 
   useEffect(() => {
     let cancelled = false;
@@ -46,9 +54,83 @@ export default function CaretakerFund() {
       </div>
 
       <WalletBanner
-        title="Aim your Caretaker split in Earth Wallet"
-        description="Registered humans choose any split across options using an anonymous membership proof on their phone."
+        title="Aim your Caretaker split directly from this web app"
+        description="Connect Earth Wallet extension to direct 100% of your anonymous human Caretaker vote with a local zero-knowledge proof."
       />
+
+      {connected && options.length > 0 && (
+        <section className={`card card-pad ${styles.sectionGap}`}>
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: 14,
+              flexWrap: "wrap",
+            }}
+          >
+            <div>
+              <h2 className="card-title" style={{ marginBottom: 4 }}>
+                Direct Your Caretaker Vote
+              </h2>
+              <p className="card-subtitle">
+                Choose an option below to allocate 100% of your anonymous human vote.
+              </p>
+            </div>
+            <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+              <select
+                className={styles.select}
+                style={{ minWidth: 220 }}
+                value={selectedId || String(options[0]?.id ?? "")}
+                onChange={(e) => setSelectedId(e.target.value)}
+                aria-label="Caretaker option"
+              >
+                {options.map((o) => (
+                  <option key={o.id} value={String(o.id)}>
+                    #{o.id} · {o.name || o.description || "Option"}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={submitting}
+                onClick={async () => {
+                  setVoteErr("");
+                  setVoteTx("");
+                  setSubmitting(true);
+                  try {
+                    const id = Number(selectedId || options[0].id);
+                    const res = await setCaretaker({
+                      percentages: [{ optionId: id, percent: 100 }],
+                    });
+                    setVoteTx(res?.txHash ?? "");
+                  } catch (err) {
+                    setVoteErr(err instanceof Error ? err.message : String(err));
+                  } finally {
+                    setSubmitting(false);
+                  }
+                }}
+              >
+                {submitting ? "Proving Vote…" : "Cast Caretaker Vote"}
+              </button>
+            </div>
+          </div>
+          {voteErr && (
+            <div className="banner-error" style={{ marginTop: 12, marginBottom: 0 }}>
+              {voteErr}
+            </div>
+          )}
+          {voteTx && (
+            <div style={{ marginTop: 12, fontSize: 13.5 }}>
+              Caretaker split submitted!{" "}
+              <Link to={`/explorer/tx/${voteTx}`} className="inline-link mono">
+                {voteTx.slice(0, 14)}… →
+              </Link>
+            </div>
+          )}
+        </section>
+      )}
 
       <div className="stat-grid">
         <div className="stat-card">

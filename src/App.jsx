@@ -1,7 +1,9 @@
 import React, { Suspense, lazy } from "react";
 import { BrowserRouter as Router, Navigate, Route, Routes } from "react-router-dom";
 import AppShell from "./components/AppShell";
+import { WalletProvider } from "./wallet/WalletContext";
 import Home from "./pages/Home";
+import Wallet from "./pages/Wallet";
 import Earn from "./pages/Earn";
 import GovernHub from "./pages/GovernHub";
 import Network from "./pages/Network";
@@ -26,11 +28,13 @@ const ExplorerRegistrations = lazy(() => import("./pages/ExplorerRegistrations")
 
 export default function App() {
   return (
-    <Router>
-      <AppShell>
-        <Suspense fallback={<div className="page-wrap empty-state">Loading…</div>}>
-          <Routes>
-            <Route path="/" element={<Home />} />
+    <WalletProvider>
+      <Router>
+        <AppShell>
+          <Suspense fallback={<div className="page-wrap empty-state">Loading…</div>}>
+            <Routes>
+              <Route path="/" element={<Home />} />
+              <Route path="/wallet" element={<Wallet />} />
             <Route path="/earn" element={<Earn />} />
             <Route path="/govern" element={<GovernHub />} />
             <Route path="/network" element={<Network />} />
@@ -63,9 +67,10 @@ export default function App() {
             <Route path="/public-benefit-fund" element={<Navigate to="/caretaker-fund" replace />} />
             <Route path="/deflation-fund" element={<Navigate to="/groundworks-fund" replace />} />
             <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </Suspense>
-      </AppShell>
-    </Router>
+            </Routes>
+          </Suspense>
+        </AppShell>
+      </Router>
+    </WalletProvider>
   );
 }

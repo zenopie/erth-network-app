@@ -3,13 +3,19 @@ import { Link } from "react-router-dom";
 import WalletBanner from "../components/WalletBanner";
 import { CopyButton, formatDateTime } from "../components/ExplorerBits";
 import * as handles from "../chain/handles";
+import { useEarthWallet } from "../wallet/WalletContext";
 import styles from "./Pages.module.css";
 
 export default function Handles() {
+  const { connected, account, bindHandle } = useEarthWallet();
   const [entries, setEntries] = useState([]);
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [newHandle, setNewHandle] = useState("");
+  const [binding, setBinding] = useState(false);
+  const [bindTx, setBindTx] = useState("");
+  const [bindError, setBindError] = useState("");
 
   useEffect(() => {
     let cancelled = false;
@@ -57,9 +63,75 @@ export default function Handles() {
       </div>
 
       <WalletBanner
-        title="Claim your @handle or send to one in Earth Wallet"
-        description="Registered humans can bind a handle on chain and send shielded ERTH directly to any verified @handle."
+        title="Claim your @handle or send to one from this web app"
+        description="Connect Earth Wallet extension to bind your handle on chain and send shielded ERTH directly to any verified @handle."
       />
+
+      {connected && (
+        <section className={`card card-pad ${styles.sectionGap}`}>
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: 14,
+              flexWrap: "wrap",
+            }}
+          >
+            <div>
+              <h2 className="card-title" style={{ marginBottom: 4 }}>
+                {account?.handle ? `Your Handle: @${account.handle}` : "Claim Your @handle"}
+              </h2>
+              <p className="card-subtitle">
+                Bind a human-readable handle to your shielded address using an anonymous membership proof.
+              </p>
+            </div>
+            <form
+              style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}
+              onSubmit={async (ev) => {
+                ev.preventDefault();
+                setBindError("");
+                setBindTx("");
+                setBinding(true);
+                try {
+                  const res = await bindHandle({ handle: newHandle.trim().replace(/^@/, "") });
+                  setBindTx(res?.txHash ?? "");
+                  setNewHandle("");
+                } catch (err) {
+                  setBindError(err instanceof Error ? err.message : String(err));
+                } finally {
+                  setBinding(false);
+                }
+              }}
+            >
+              <input
+                className={styles.input}
+                style={{ width: 180 }}
+                placeholder="@yourname"
+                value={newHandle}
+                onChange={(ev) => setNewHandle(ev.target.value)}
+                required
+              />
+              <button type="submit" className="btn btn-primary" disabled={binding}>
+                {binding ? "Proving…" : account?.handle ? "Update Handle" : "Claim Handle"}
+              </button>
+            </form>
+          </div>
+          {bindError && (
+            <div className="banner-error" style={{ marginTop: 12, marginBottom: 0 }}>
+              {bindError}
+            </div>
+          )}
+          {bindTx && (
+            <div style={{ marginTop: 12, fontSize: 13.5 }}>
+              Handle transaction broadcast!{" "}
+              <Link to={`/explorer/tx/${bindTx}`} className="inline-link mono">
+                {bindTx.slice(0, 14)}… →
+              </Link>
+            </div>
+          )}
+        </section>
+      )}
 
       {error && <div className="banner-error">Could not load handle directory: {error}</div>}
 
@@ -133,6 +205,13 @@ export default function Handles() {
                       <td className="num">
                         {ok && (
                           <div style={{ display: "inline-flex", gap: 8, alignItems: "center" }}>
+                            <Link
+                              className="btn btn-secondary btn-sm"
+                              style={{ padding: "4px 10px", fontSize: 12 }}
+                              to={`/wallet?to=${encodeURIComponent(e.address)}`}
+                            >
+                              Send
+                            </Link>
                             <CopyButton value={e.address} label="Copy address" />
                             <Link className="inline-link" style={{ fontSize: 12.5 }} to={`/ref/${e.handle}`}>
                               Ref link

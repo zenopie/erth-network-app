@@ -88,6 +88,40 @@
   gap: 10px;
 }
 
+.walletPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 13px;
+  border-radius: 999px;
+  background: var(--neutral-pill, #f1f5f2);
+  border: 1px solid rgba(20, 42, 30, 0.12);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: border-color 140ms ease, background 140ms ease;
+}
+
+.walletPill:hover {
+  border-color: rgba(31, 157, 85, 0.45);
+}
+
+.walletDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #1f9d55;
+  flex-shrink: 0;
+}
+
+.walletBal {
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-muted);
+  padding-left: 6px;
+  border-left: 1px solid rgba(20, 42, 30, 0.12);
+}
+
 .menuBtn {
   display: none;
   align-items: center;
