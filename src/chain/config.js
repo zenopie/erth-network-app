@@ -1,9 +1,9 @@
-// Earth chain connection settings (read-only web interface).
+// Earth Network (earth-3) chain connection settings.
 //
 // Earth is a sovereign Cosmos SDK chain with a public layer and a private one.
-// This site is strictly read-only: it never connects a wallet, never signs
-// transactions, and never queries per-user state. All private actions live in
-// the Earth Wallet mobile app.
+// Public reads go directly to LCD/RPC/API with zero cookies or analytics.
+// Optional private actions are delegated locally to the non-custodial Earth
+// Wallet browser extension (`window.earth`) or mobile app.
 
 const isDev = import.meta.env.DEV;
 
@@ -11,7 +11,7 @@ export const EARTH_LCD_URL = isDev
   ? "/lcd"
   : (import.meta.env.VITE_EARTH_LCD ?? "https://lcd.erth.network");
 
-export const EARTH_CHAIN_ID = "earth-2";
+export const EARTH_CHAIN_ID = "earth-3";
 
 export const EARTH_RPC_URL = isDev
   ? "/rpc"

@@ -3,6 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { CopyButton } from "../components/ExplorerBits";
 import { UANML, UERTH } from "../chain/config";
 import { symbolOf, toMicro } from "../chain/tokens";
+import { decodePaymentDisclosure } from "../chain/viewingKeys";
 import { formatAmount } from "../utils/format";
 import { useEarthWallet } from "../wallet/WalletContext";
 import styles from "./Pages.module.css";
@@ -20,6 +21,7 @@ export default function Wallet() {
     sync,
     send,
     shield,
+    verifyPaymentDisclosure,
   } = useEarthWallet();
   const [searchParams] = useSearchParams();
 
@@ -32,6 +34,10 @@ export default function Wallet() {
   const [busy, setBusy] = useState(false);
   const [txNotice, setTxNotice] = useState(null);
   const [txError, setTxError] = useState("");
+  const [disclosureInput, setDisclosureInput] = useState("");
+  const [disclosureResult, setDisclosureResult] = useState(null);
+  const [disclosureError, setDisclosureError] = useState("");
+  const [verifyingDisclosure, setVerifyingDisclosure] = useState(false);
 
   useEffect(() => {
     const to = searchParams.get("to");
@@ -56,7 +62,11 @@ export default function Wallet() {
         mode: recipient.trim().startsWith("erthz1") ? "shielded" : mode,
         memo: memo.trim(),
       });
-      setTxNotice({ label: "Transfer broadcast", txHash: res?.txHash });
+      setTxNotice({
+        label: "Transfer broadcast",
+        txHash: res?.txHash,
+        paymentDisclosure: res?.paymentDisclosure,
+      });
       setAmount("");
       setMemo("");
     } catch (err) {
@@ -81,6 +91,28 @@ export default function Wallet() {
       setTxError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleVerifyDisclosure = async (e) => {
+    e.preventDefault();
+    setDisclosureError("");
+    setDisclosureResult(null);
+    const trimmed = disclosureInput.trim();
+    if (!trimmed) return;
+    setVerifyingDisclosure(true);
+    try {
+      const parsed = decodePaymentDisclosure(trimmed);
+      if (window.earth?.verifyPaymentDisclosure) {
+        const verified = await verifyPaymentDisclosure(trimmed);
+        setDisclosureResult({ ...parsed, verified });
+      } else {
+        setDisclosureResult({ ...parsed, verified: null });
+      }
+    } catch (err) {
+      setDisclosureError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setVerifyingDisclosure(false);
     }
   };
 
@@ -142,7 +174,7 @@ export default function Wallet() {
 
         <section className="card card-pad">
           <h2 className="card-title" style={{ marginBottom: 8 }}>
-            Connect to earth-2
+            Connect to earth-3
           </h2>
           <p className="card-subtitle" style={{ marginBottom: 18 }}>
             Approving connection lets this web app read your addresses and balances and request
@@ -178,7 +210,7 @@ export default function Wallet() {
       <div className="page-header">
         <div>
           <span className="eyebrow">
-            {account.isRegistered ? "Verified Human · earth-2" : "Connected · earth-2"}
+            {account.isRegistered ? "Verified Human · earth-3" : "Connected · earth-3"}
           </span>
           <h1 className="page-title">
             {account.name || "Earth Wallet"}
@@ -237,11 +269,16 @@ export default function Wallet() {
             <strong>{txNotice.label}</strong>
             {txNotice.txHash ? ` · ${txNotice.txHash.slice(0, 14)}…` : ""}
           </span>
-          {txNotice.txHash && (
-            <Link to={`/explorer/tx/${txNotice.txHash}`} className="inline-link">
-              View in Explorer →
-            </Link>
-          )}
+          <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+            {txNotice.paymentDisclosure && (
+              <CopyButton value={txNotice.paymentDisclosure} label="Copy erthpay1… Receipt" />
+            )}
+            {txNotice.txHash && (
+              <Link to={`/explorer/tx/${txNotice.txHash}`} className="inline-link">
+                View in Explorer →
+              </Link>
+            )}
+          </div>
         </div>
       )}
 
@@ -402,49 +439,81 @@ export default function Wallet() {
               </button>
             </form>
           </section>
+
+          <section className="card card-pad">
+            <h2 className="card-title" style={{ marginBottom: 4 }}>
+              Verify Payment Disclosure
+            </h2>
+            <p className="card-subtitle" style={{ marginBottom: 14 }}>
+              Paste a per-transaction <span className="mono">erthpay1…</span> receipt to verify a
+              shielded payment without exposing any viewing key.
+            </p>
+            <form
+              onSubmit={handleVerifyDisclosure}
+              style={{ display: "flex", flexDirection: "column", gap: 10 }}
+            >
+              <input
+                className={`${styles.input} mono`}
+                placeholder="erthpay1…"
+                value={disclosureInput}
+                onChange={(e) => setDisclosureInput(e.target.value)}
+              />
+              <button
+                type="submit"
+                className="btn btn-secondary"
+                disabled={verifyingDisclosure || !disclosureInput.trim()}
+              >
+                {verifyingDisclosure ? "Verifying on-chain…" : "Verify Receipt"}
+              </button>
+            </form>
+            {disclosureError && (
+              <div className="banner-error" style={{ marginTop: 12, marginBottom: 0 }}>
+                {disclosureError}
+              </div>
+            )}
+            {disclosureResult && (
+              <div className="kv-list" style={{ marginTop: 12 }}>
+                <div className="kv-row">
+                  <span className="kv-label">Transaction</span>
+                  <Link
+                    to={`/explorer/tx/${disclosureResult.txHashHex}`}
+                    className="inline-link mono"
+                  >
+                    {disclosureResult.txHashHex.slice(0, 12)}… (action #{disclosureResult.actionIndex})
+                  </Link>
+                </div>
+                <div className="kv-row">
+                  <span className="kv-label">Recipient</span>
+                  <span className="mono" style={{ fontSize: 12 }}>
+                    {disclosureResult.recipientAddress.slice(0, 16)}…
+                    {disclosureResult.recipientAddress.slice(-8)}
+                  </span>
+                </div>
+                {disclosureResult.verified && (
+                  <>
+                    <div className="kv-row">
+                      <span className="kv-label">Verified Amount</span>
+                      <strong className="mono">
+                        {formatAmount(
+                          disclosureResult.verified.value,
+                          disclosureResult.verified.denom,
+                        )}{" "}
+                        {symbolOf(disclosureResult.verified.denom)}
+                      </strong>
+                    </div>
+                    {disclosureResult.verified.memoText && (
+                      <div className="kv-row">
+                        <span className="kv-label">Memo</span>
+                        <span>{disclosureResult.verified.memoText}</span>
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
+          </section>
         </div>
       </div>
-
-      {account.activity?.length > 0 && (
-        <section className={`card ${styles.sectionGap}`}>
-          <div className="card-header">
-            <div>
-              <h2 className="card-title">Recent Browser Activity</h2>
-              <div className="card-subtitle">Transactions broadcast from your Earth Wallet extension</div>
-            </div>
-          </div>
-          <div className="table-scroll">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Action</th>
-                  <th>Amount</th>
-                  <th>Time</th>
-                  <th className="num">Transaction</th>
-                </tr>
-              </thead>
-              <tbody>
-                {account.activity.map((item) => (
-                  <tr key={item.id}>
-                    <td style={{ fontWeight: 600 }}>{item.summary}</td>
-                    <td className="mono">{item.amountText}</td>
-                    <td>{new Date(item.timestamp).toLocaleString()}</td>
-                    <td className="num">
-                      {item.txHash ? (
-                        <Link to={`/explorer/tx/${item.txHash}`} className="inline-link mono">
-                          {item.txHash.slice(0, 10)}…
-                        </Link>
-                      ) : (
-                        "—"
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
-      )}
     </div>
   );
 }

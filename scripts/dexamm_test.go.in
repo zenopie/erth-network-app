@@ -50,7 +50,7 @@ func TestWebAppDexSwapVectors(t *testing.T) {
 		Burn      string `json:"burn"`
 	}
 
-	// Includes v1.7.0 reflexive fee floor/mid/cap (0.02, 0.12, 0.3), repeating decimals,
+	// Includes reflexive fee floor/mid/cap (0.02, 0.12, 0.3), repeating decimals,
 	// zero, 100%, and 1e-18 half-even rounding boundary.
 	fees := []string{"0.3", "0.12", "0.02", "0.25", "1", "0.333333333333333333", "10", "0", "0.000000000000000001", "100"}
 	feeAmounts := []int64{1, 2, 3, 7, 50, 51, 100, 101, 333, 999, 1_000, 1_001, 1_000_000, 123_456_789, 1_000_000_007, 50_000_000_000}

@@ -56,7 +56,7 @@ export function WalletProvider({ children }) {
     };
   }, [installed]);
 
-  const connect = useCallback(async () => {
+  const connect = useCallback(async (options) => {
     setError("");
     if (!window.earth?.isEarthWallet) {
       setError("Earth Wallet browser extension not detected.");
@@ -64,7 +64,7 @@ export function WalletProvider({ children }) {
     }
     setConnecting(true);
     try {
-      const acc = await window.earth.connect();
+      const acc = await window.earth.connect(options);
       setAccount(acc);
       return acc;
     } catch (err) {
@@ -129,6 +129,18 @@ export function WalletProvider({ children }) {
     [account, connect, refreshBalances],
   );
 
+  const getViewingKeys = useCallback(async () => {
+    if (!window.earth?.getViewingKeys) return null;
+    return window.earth.getViewingKeys();
+  }, []);
+
+  const verifyPaymentDisclosure = useCallback(async (disclosure) => {
+    if (!window.earth?.verifyPaymentDisclosure) {
+      throw new Error("Earth Wallet extension does not support payment disclosure verification.");
+    }
+    return window.earth.verifyPaymentDisclosure(disclosure);
+  }, []);
+
   const value = {
     installed,
     connected: Boolean(account),
@@ -142,6 +154,8 @@ export function WalletProvider({ children }) {
     disconnect,
     refreshBalances,
     sync,
+    getViewingKeys,
+    verifyPaymentDisclosure,
     send: (params) => runAction("send", params),
     shield: (params) => runAction("shield", params),
     swap: (params) => runAction("swap", params),

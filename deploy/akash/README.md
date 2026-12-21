@@ -21,10 +21,9 @@ CI builds and pushes on `v[0-9]+.[0-9]+.[0-9]+` tags only, then rewrites the
 
 **A tag publishes an image. It does not change what is served.** Nothing tells
 Akash to pick the new digest up, so the lease keeps running whatever it was
-already running until the deploy below is run by hand. v0.3.1 through v0.3.3
-each shipped this way and each needed that step.
+already running until the deploy below is run by hand:
 
-    git tag v0.3.4 && git push origin v0.3.4
+    git tag v1.0.0 && git push origin v1.0.0
     gh run watch                 # let CI build and pin
     git pull origin main         # picks up the pinned digest
     deploy/akash/deploy.sh       # and this is what actually deploys it
@@ -73,15 +72,12 @@ requests. Configure the Public Hostname on Cloudflare's side:
 The host is the apex, `erth.network`: it is the App Link / universal link host
 (`public/.well-known/*`, `applinks:erth.network`, the Android `autoVerify`
 filter), `og:url` in `index.html` and `MOBILE_APP_URL` in `src/chain/config.js`.
-There is no `app.erth.network` record; an earlier version of this file named
-it, and a tunnel hostname set to it serves nothing.
 
 TLS ends at Cloudflare, and nginx only ever sees plain HTTP from the tunnel
 connector, so the http -> https redirect is Cloudflare's, not nginx's: SSL/TLS
 -> Edge Certificates -> **Always Use HTTPS** on for the zone. nginx cannot
 tell the browser's scheme apart (every request reaches it as http), so a
-redirect there would loop. As of 2026-10-03, `http://erth.network/` answers
-200 rather than a redirect: that setting needs turning on.
+redirect there would loop.
 
 After a deploy, check what is live:
 

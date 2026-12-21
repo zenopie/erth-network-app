@@ -26,6 +26,8 @@ const STREAM_RESTARTS = 3;
 const SHIELDED_HRP = "erthz";
 const SHIELDED_VERSION = 1;
 const SHIELDED_BYTES = 65; // 1-byte version (0x01) || 32-byte owner_pk || 32-byte x25519_pk
+const FR_MODULUS =
+  21888242871839275222246405745257275088548364400416034343698204186575808495617n;
 
 /** Whether `h` is a handle as the chain spells one. */
 export function validHandle(h) {
@@ -65,6 +67,9 @@ export function addressProblem(a) {
     if (bytes.slice(1, 33).every((b) => b === 0) || bytes.slice(33, 65).every((b) => b === 0)) {
       return "zero key in shielded address";
     }
+    let ownerPk = 0n;
+    for (let i = 1; i < 33; i++) ownerPk = (ownerPk << 8n) | BigInt(bytes[i]);
+    if (ownerPk >= FR_MODULUS) return "non-canonical owner_pk in shielded address";
     return "";
   } catch (err) {
     return `not a valid shielded address (${err.message})`;

@@ -34,7 +34,7 @@ function toPool(p) {
   };
 }
 
-/** Live flat reflexive swap fee details from v1.7.0+, or null if unavailable. */
+/** Live flat reflexive swap fee details, or null if unavailable. */
 export async function swapFee() {
   const data = await getOr("/earth/dex/v1/swap_fee", null);
   if (!data?.swap_fee) return null;

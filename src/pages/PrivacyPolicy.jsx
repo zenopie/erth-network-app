@@ -12,7 +12,7 @@ export default function PrivacyPolicy() {
         </p>
 
         <p style={{ marginTop: 18 }}>
-          Earth Network (&ldquo;we&rdquo;, &ldquo;our&rdquo;, or &ldquo;us&rdquo;) operates the Earth Wallet mobile application and the read-only Earth Network website at erth.network (together, the &ldquo;Service&rdquo;). The sections below state plainly which part each applies to.
+          Earth Network (&ldquo;we&rdquo;, &ldquo;our&rdquo;, or &ldquo;us&rdquo;) operates the Earth Wallet mobile &amp; browser applications and the Earth Network website at erth.network (together, the &ldquo;Service&rdquo;). The sections below state plainly which part each applies to.
         </p>
 
         <p>
@@ -73,7 +73,7 @@ export default function PrivacyPolicy() {
         <section>
           <h2>THE WEBSITE (ERTH.NETWORK)</h2>
           <ul>
-            <li><strong>Strictly read-only:</strong> erth.network never connects a wallet, never signs transactions, and never asks for your keys, passport, or camera.</li>
+            <li><strong>Read-only by default, optional local extension:</strong> erth.network works completely read-only without any account or wallet. If you install and explicitly approve the non-custodial Earth Wallet browser extension (<code>window.earth</code>), signing and zero-knowledge proof generation happen strictly inside the extension on your device—erth.network never receives your recovery phrase, spend key, passport, or camera.</li>
             <li><strong>No cookies, no local storage, no tracking:</strong> The site sets no cookies, writes nothing to localStorage, runs zero analytics or ads, and loads zero third-party scripts or external fonts. Every asset is served from erth.network.</li>
             <li><strong>Public chain reads:</strong> The page reads public chain state from lcd.erth.network, rpc.erth.network, and api.erth.network (through Cloudflare). The no-logs policy above applies to them.</li>
             <li><strong>Handles:</strong> The handle directory page downloads the entire directory and filters it inside your browser; no server is told which handle you search for.</li>

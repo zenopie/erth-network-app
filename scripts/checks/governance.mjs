@@ -8,7 +8,7 @@ stubLcd({
     proposals: [
       {
         id: "1",
-        title: "Upgrade v1.5.0",
+        title: "Protocol parameter update",
         summary: "Consensus upgrade",
         status: "PROPOSAL_STATUS_VOTING_PERIOD",
         expedited: false,

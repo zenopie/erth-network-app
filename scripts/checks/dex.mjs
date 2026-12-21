@@ -71,7 +71,7 @@ const baseRoutes = {
   "/earth/dex/v1/params": { params: { swap_fee: "0.3", lp_unbonding_seconds: "604800" } },
 };
 
-// 1. Pre-v1.7.0 fallback: /earth/dex/v1/swap_fee and /earth/dex/v1/simulate_swap_exact_in unstubbed
+// 1. Fallback when /earth/dex/v1/swap_fee and /earth/dex/v1/simulate_swap_exact_in are unstubbed
 stubLcd(baseRoutes);
 
 const ps = await dex.pools();
@@ -81,7 +81,7 @@ check("swapFeePercent falls back to params.swap_fee", (await dex.swapFeePercent(
 const q = await dex.quoteSwap("10000000", "uerth", "uanml");
 check("quoteSwap computes fallback exact AMM output", q && BigInt(q.outputAmount) > 0n);
 
-// 2. v1.7.0+ live reflexive /earth/dex/v1/swap_fee and /earth/dex/v1/simulate_swap_exact_in
+// 2. Live reflexive /earth/dex/v1/swap_fee and /earth/dex/v1/simulate_swap_exact_in
 stubLcd({
   ...baseRoutes,
   "/earth/dex/v1/swap_fee": {

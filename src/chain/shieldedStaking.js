@@ -152,7 +152,7 @@ export function refusalReason(q) {
  *
  * A stake note votes in place under its Groundworks tag (H(TAG_GW, nk, rho)),
  * so its validator, derth, vintage and split are public while its owner is not.
- * Since v1.3.0 stake votes carry no lease: they count while their monthly
+ * Stake votes carry no lease: they count while their monthly
  * vintage is live (its month plus the 12 after it) and end when it retires.
  *
  * The stream weighs all of a validator's votes together as one weighted voter
