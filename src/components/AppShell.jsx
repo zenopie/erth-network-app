@@ -21,10 +21,13 @@ export default function AppShell({ children }) {
         BigInt(account.publicBalances?.[UERTH] ?? "0")
       ).toString()
     : "0";
+  const accountAddr = account ? account.address || account.shieldedAddress || "" : "";
   const accountLabel = account
     ? account.handle
       ? `@${account.handle}`
-      : `${account.address.slice(0, 9)}…${account.address.slice(-4)}`
+      : accountAddr
+        ? `${accountAddr.slice(0, 9)}…${accountAddr.slice(-4)}`
+        : "Wallet"
     : "";
 
   useEffect(() => {
