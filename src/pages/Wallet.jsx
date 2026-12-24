@@ -11,6 +11,7 @@ import styles from "./Pages.module.css";
 export default function Wallet() {
   const {
     installed,
+    isInWalletBrowser,
     connected,
     connecting,
     syncing,
@@ -21,6 +22,7 @@ export default function Wallet() {
     sync,
     send,
     shield,
+    supportsMethod,
     verifyPaymentDisclosure,
   } = useEarthWallet();
   const [searchParams] = useSearchParams();
@@ -193,9 +195,16 @@ export default function Wallet() {
     );
   }
 
-  const shieldedErth = BigInt(account.shieldedBalances?.[UERTH] ?? "0");
+  const isRegistered = Boolean(account.isRegistered ?? account.registered);
+  const shieldedErth = BigInt(
+    account.shieldedBalances?.[UERTH] ?? account.shieldedErthUerth ?? "0",
+  );
   const publicErth = BigInt(account.publicBalances?.[UERTH] ?? "0");
-  const shieldedAnml = BigInt(account.shieldedBalances?.[UANML] ?? "0");
+  const shieldedAnml = BigInt(
+    account.shieldedBalances?.[UANML] ?? account.shieldedAnmlUanml ?? "0",
+  );
+  const canSend = supportsMethod("send");
+  const canShield = supportsMethod("shield");
   const allDenoms = Array.from(
     new Set([
       UERTH,
@@ -210,7 +219,7 @@ export default function Wallet() {
       <div className="page-header">
         <div>
           <span className="eyebrow">
-            {account.isRegistered ? "Verified Human · earth-4" : "Connected · earth-4"}
+            {isRegistered ? "Verified Human · earth-4" : "Connected · earth-4"}
           </span>
           <h1 className="page-title">
             {account.name || "Earth Wallet"}
@@ -316,6 +325,12 @@ export default function Wallet() {
             Send privately to any <span className="mono">erthz1…</span> address, or send/unshield to{" "}
             <span className="mono">earth1…</span>.
           </p>
+          {!canSend && isInWalletBrowser && (
+            <p className="card-subtitle" style={{ marginBottom: 14 }}>
+              Direct web transfers are disabled inside Earth Wallet&apos;s in-wallet browser. Use
+              the native Wallet tab to send or unshield funds.
+            </p>
+          )}
           <form onSubmit={handleSend} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
             <label className={styles.field}>
               <span className={styles.fieldLabel}>Recipient Address</span>
@@ -375,8 +390,8 @@ export default function Wallet() {
                 onChange={(e) => setMemo(e.target.value)}
               />
             </label>
-            <button type="submit" className="btn btn-primary" disabled={busy}>
-              {busy ? "Confirm in Extension…" : "Send"}
+            <button type="submit" className="btn btn-primary" disabled={busy || !canSend}>
+              {busy ? "Confirm in Extension…" : !canSend ? "Use Native Wallet Tab" : "Send"}
             </button>
           </form>
         </section>
@@ -434,8 +449,8 @@ export default function Wallet() {
                   required
                 />
               </label>
-              <button type="submit" className="btn btn-primary" disabled={busy}>
-                {busy ? "Confirm…" : "Shield"}
+              <button type="submit" className="btn btn-primary" disabled={busy || !canShield}>
+                {busy ? "Confirm…" : !canShield ? "Use Native App" : "Shield"}
               </button>
             </form>
           </section>
