@@ -174,7 +174,7 @@ export default function Wallet() {
 
         <section className="card card-pad">
           <h2 className="card-title" style={{ marginBottom: 8 }}>
-            Connect to earth-3
+            Connect to earth-4
           </h2>
           <p className="card-subtitle" style={{ marginBottom: 18 }}>
             Approving connection lets this web app read your addresses and balances and request
@@ -210,7 +210,7 @@ export default function Wallet() {
       <div className="page-header">
         <div>
           <span className="eyebrow">
-            {account.isRegistered ? "Verified Human · earth-3" : "Connected · earth-3"}
+            {account.isRegistered ? "Verified Human · earth-4" : "Connected · earth-4"}
           </span>
           <h1 className="page-title">
             {account.name || "Earth Wallet"}

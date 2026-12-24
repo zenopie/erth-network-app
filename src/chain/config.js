@@ -11,7 +11,7 @@ export const EARTH_LCD_URL = isDev
   ? "/lcd"
   : (import.meta.env.VITE_EARTH_LCD ?? "https://lcd.erth.network");
 
-export const EARTH_CHAIN_ID = "earth-3";
+export const EARTH_CHAIN_ID = "earth-4";
 
 export const EARTH_RPC_URL = isDev
   ? "/rpc"

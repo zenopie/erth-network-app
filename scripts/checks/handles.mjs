@@ -46,7 +46,7 @@ await rejects(
 
 const verified = handles.verifyAgainst(chainMap, chainMap);
 check("verifyAgainst marks matching valid entries verified", verified.get("alice")?.verified === true);
-check("validBase enforces chain id and 16-hex genesis", handles.validBase("/privacy/earth-3/0123456789abcdef", "earth-3", "0123456789abcdef") && !handles.validBase("/evil", "earth-3", "0123456789abcdef"));
+check("validBase enforces chain id and 16-hex genesis", handles.validBase("/privacy/earth-4/0123456789abcdef", "earth-4", "0123456789abcdef") && !handles.validBase("/evil", "earth-4", "0123456789abcdef"));
 
 // Viewing keys & per-tx payment disclosure structural checks (earth-3)
 const ivkPayload = new Uint8Array(65).fill(3);
