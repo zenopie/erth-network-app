@@ -1,0 +1,37 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "erth-network-app",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-12-17",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": {
+    "enabled": true
+  },
+  "routes": [
+    {
+      "pattern": "pay.erth.network",
+      "custom_domain": true
+    }
+  ],
+  "vars": {
+    "EARTH_CHAIN_ID": "earth-4",
+    "EARTH_LCD_URL": "https://lcd.erth.network",
+    "INJECTIVE_LCD_URL": "https://sentry.lcd.injective.network",
+    "INJECTIVE_EVM_RPC_URL": "https://sentry.evm-rpc.injective.network",
+    "INJECTIVE_TO_EARTH_CHANNEL": "channel-517",
+    "INJECTIVE_USDC_DENOM": "erc20:0xa00C59fF5a080D2b954d0c75e46E22a0c371235a",
+    "EARTH_IBC_USDC_DENOM": "ibc/14769705A983F0CFD52C8574DC283FAA69626BD371C18CCD0F60F1714B1790B8",
+    "ONRAMP_APP_ORIGIN": "https://pay.erth.network"
+  },
+  "assets": {
+    "not_found_handling": "single-page-application",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/onramp", "/api/onramp/*"]
+  },
+  "kv_namespaces": [
+    {
+      "binding": "ONRAMP_ORDERS",
+      "id": "dccaaecdefa14e0a892ac5efc517c348"
+    }
+  ]
+}

@@ -1,8 +1,10 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
+import { cloudflare } from "@cloudflare/vite-plugin";
+
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), cloudflare()],
   server: {
     port: 3000,
     open: true,
@@ -15,7 +17,8 @@ export default defineConfig({
         rewrite: (path) => path.replace(/^\/lcd/, ''),
       },
       // The privacy backend (the handle directory stream).
-      '/api': {
+      // Exclude /api/onramp/* so the Cloudflare Worker serves on-ramp routes locally.
+      '^/api/(?!onramp(?:/|$))': {
         target: process.env.EARTH_API ?? 'http://localhost:8000',
         changeOrigin: true,
         rewrite: (path) => path.replace(/^\/api/, ''),
