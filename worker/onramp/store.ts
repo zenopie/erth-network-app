@@ -1,24 +1,46 @@
 import type { OnrampOrderRecord } from './types';
 
-export type GasSponsorKind = 'base' | 'earth' | 'injective';
+export type GasSponsorKind = 'earth' | 'injective';
+
+export interface SponsorSlotRequest {
+  kind: GasSponsorKind;
+  address: string;
+  orderId: string;
+  leaseId: string;
+  utcDay: string;
+  dailyCap: number;
+  oncePerAddress: boolean;
+  /** Optional minimum seconds between sponsorships for the same address. */
+  cooldownSeconds?: number;
+}
+
+export interface SponsorSlotCommit {
+  kind: GasSponsorKind;
+  address: string;
+  orderId: string;
+  leaseId: string;
+  utcDay: string;
+}
 
 export interface OnrampStore {
   getOrder(orderId: string): Promise<OnrampOrderRecord | null>;
   putOrder(order: OnrampOrderRecord): Promise<void>;
   /** Lists most recent order IDs associated with this exact (earthAddress, baseAddress) wallet pair. */
   listWalletOrderIds(earthAddress: string, baseAddress: string): Promise<string[]>;
-  hasSponsoredAddress(kind: GasSponsorKind, address: string): Promise<boolean>;
-  markSponsoredAddress(kind: GasSponsorKind, address: string, orderId: string): Promise<void>;
-  hasConsumedSettlement(settlementKey: string): Promise<boolean>;
-  markConsumedSettlement(settlementKey: string, orderId: string): Promise<void>;
-  /** Atomically acquires a short-lived lease on settlementKey (`intentHash`); returns false if already leased. */
-  tryAcquireSettlementLease(settlementKey: string, orderId: string): Promise<boolean>;
-  releaseSettlementLease(settlementKey: string): Promise<void>;
-  /** Atomically acquires a short-lived lease on (kind, address); returns false if already leased. */
-  tryAcquireSponsorLease(kind: GasSponsorKind, address: string, orderId: string): Promise<boolean>;
-  releaseSponsorLease(kind: GasSponsorKind, address: string): Promise<void>;
-  getDailySponsorCount(kind: GasSponsorKind, utcDay: string): Promise<number>;
-  incrementDailySponsorCount(kind: GasSponsorKind, utcDay: string): Promise<number>;
+  /**
+   * Atomically checks once-per-address history, per-address cooldown, daily cap
+   * (including active in-flight leases), recipient lease, and sponsor broadcast lock.
+   * Backed by a strongly-consistent SQLite Durable Object when bound, with KV +
+   * isolate lock fallback otherwise.
+   */
+  tryReserveSponsorSlot(req: SponsorSlotRequest): Promise<boolean>;
+  commitSponsorSlot(commit: SponsorSlotCommit): Promise<void>;
+  releaseSponsorSlot(
+    kind: GasSponsorKind,
+    address: string,
+    orderId: string,
+    leaseId: string,
+  ): Promise<void>;
 }
 
 const ORDER_KEY_PREFIX = 'onramp:order:';
@@ -26,24 +48,21 @@ const WALLET_INDEX_PREFIX = 'onramp:wallet_orders:';
 const MAX_WALLET_INDEX_ORDERS = 5;
 const SPONSOR_ADDR_PREFIX = 'onramp:sponsored:';
 const SPONSOR_LEASE_PREFIX = 'onramp:lease:';
-const CONSUMED_SETTLEMENT_PREFIX = 'onramp:settlement:';
-const SETTLEMENT_LEASE_PREFIX = 'onramp:settlement_lease:';
 const DAILY_BUDGET_PREFIX = 'onramp:daily_sponsors:';
 const ORDER_TTL_SECONDS = 60 * 60 * 24 * 30;
 const SPONSOR_ADDR_TTL_SECONDS = 60 * 60 * 24 * 365;
-const CONSUMED_SETTLEMENT_TTL_SECONDS = 60 * 60 * 24 * 90;
 const SPONSOR_LEASE_TTL_SECONDS = 60;
 const DAILY_BUDGET_TTL_SECONDS = 60 * 60 * 48;
+const SPONSOR_GUARD_DO_NAME = 'global-sponsor-guard-v1';
 
 const memoryOrders = new Map<string, OnrampOrderRecord>();
 const memoryWalletIndices = new Map<string, string[]>();
-const memorySponsored = new Set<string>();
-const memoryLeases = new Set<string>();
-const memorySettlements = new Set<string>();
-const memorySettlementLeases = new Set<string>();
-/** Per-isolate synchronous lock sets closing in-isolate TOCTOU races even when backed by KV. */
-const isolateSponsorLocks = new Set<string>();
-const isolateSettlementLocks = new Set<string>();
+const memorySponsoredAt = new Map<string, number>();
+const memoryLeases = new Map<string, string>();
+const memoryBroadcastLocks = new Map<GasSponsorKind, string>();
+/** Per-isolate synchronous lock maps closing in-isolate TOCTOU races when DO is unbound. */
+const isolateSponsorLocks = new Map<string, string>();
+const isolateBroadcastLocks = new Map<GasSponsorKind, string>();
 const memoryDailyCounts = new Map<string, number>();
 let warnedUnboundKv = false;
 
@@ -64,25 +83,33 @@ function sponsorLeaseKey(kind: GasSponsorKind, address: string): string {
   return `${SPONSOR_LEASE_PREFIX}${kind}:${address.trim().toLowerCase()}`;
 }
 
-function consumedSettlementKey(settlementKey: string): string {
-  return `${CONSUMED_SETTLEMENT_PREFIX}${settlementKey.trim().toLowerCase()}`;
-}
-
-function settlementLeaseKey(settlementKey: string): string {
-  return `${SETTLEMENT_LEASE_PREFIX}${settlementKey.trim().toLowerCase()}`;
-}
-
 function dailyBudgetKey(kind: GasSponsorKind, utcDay: string): string {
   return `${DAILY_BUDGET_PREFIX}${kind}:${utcDay}`;
+}
+
+async function callSponsorGuard(
+  ns: DurableObjectNamespace,
+  path: '/reserve' | '/commit' | '/release',
+  payload: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  const stub = ns.get(ns.idFromName(SPONSOR_GUARD_DO_NAME));
+  const res = await stub.fetch(`https://sponsor-guard.internal${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    throw new Error(`Sponsor guard DO ${path} failed with HTTP ${res.status}`);
+  }
+  return (await res.json()) as Record<string, unknown>;
 }
 
 export function createMemoryOnrampStore(): OnrampStore {
   const orders = new Map<string, OnrampOrderRecord>();
   const walletIndices = new Map<string, string[]>();
-  const sponsored = new Set<string>();
-  const leases = new Set<string>();
-  const settlements = new Set<string>();
-  const settlementLeases = new Set<string>();
+  const sponsoredAt = new Map<string, number>();
+  const leases = new Map<string, string>();
+  const broadcastLocks = new Map<GasSponsorKind, string>();
   const dailyCounts = new Map<string, number>();
 
   return {
@@ -99,49 +126,187 @@ export function createMemoryOnrampStore(): OnrampStore {
     async listWalletOrderIds(earthAddress, baseAddress) {
       return [...(walletIndices.get(walletIndexKey(earthAddress, baseAddress)) ?? [])];
     },
-    async hasSponsoredAddress(kind, address) {
-      return sponsored.has(sponsorAddrKey(kind, address));
-    },
-    async markSponsoredAddress(kind, address) {
-      sponsored.add(sponsorAddrKey(kind, address));
-    },
-    async hasConsumedSettlement(settlementKey) {
-      return settlements.has(consumedSettlementKey(settlementKey));
-    },
-    async markConsumedSettlement(settlementKey) {
-      settlements.add(consumedSettlementKey(settlementKey));
-    },
-    async tryAcquireSettlementLease(settlementKey) {
-      const key = settlementLeaseKey(settlementKey);
-      if (settlementLeases.has(key)) return false;
-      settlementLeases.add(key);
+    async tryReserveSponsorSlot(req) {
+      if (req.dailyCap <= 0) return false;
+      const aKey = sponsorAddrKey(req.kind, req.address);
+      const prevAt = sponsoredAt.get(aKey);
+      if (prevAt !== undefined) {
+        if (req.oncePerAddress) return false;
+        if (req.cooldownSeconds && Date.now() - prevAt < req.cooldownSeconds * 1000) return false;
+      }
+      const count = dailyCounts.get(dailyBudgetKey(req.kind, req.utcDay)) ?? 0;
+      if (count >= req.dailyCap) return false;
+      const key = sponsorLeaseKey(req.kind, req.address);
+      if (leases.has(key) || broadcastLocks.has(req.kind)) return false;
+      leases.set(key, req.leaseId);
+      broadcastLocks.set(req.kind, req.leaseId);
       return true;
     },
-    async releaseSettlementLease(settlementKey) {
-      settlementLeases.delete(settlementLeaseKey(settlementKey));
+    async commitSponsorSlot(commit) {
+      const dKey = dailyBudgetKey(commit.kind, commit.utcDay);
+      dailyCounts.set(dKey, (dailyCounts.get(dKey) ?? 0) + 1);
+      sponsoredAt.set(sponsorAddrKey(commit.kind, commit.address), Date.now());
+      const key = sponsorLeaseKey(commit.kind, commit.address);
+      if (leases.get(key) === commit.leaseId) leases.delete(key);
+      if (broadcastLocks.get(commit.kind) === commit.leaseId) broadcastLocks.delete(commit.kind);
     },
-    async tryAcquireSponsorLease(kind, address) {
+    async releaseSponsorSlot(kind, address, _orderId, leaseId) {
       const key = sponsorLeaseKey(kind, address);
-      if (leases.has(key)) return false;
-      leases.add(key);
-      return true;
-    },
-    async releaseSponsorLease(kind, address) {
-      leases.delete(sponsorLeaseKey(kind, address));
-    },
-    async getDailySponsorCount(kind, utcDay) {
-      return dailyCounts.get(dailyBudgetKey(kind, utcDay)) ?? 0;
-    },
-    async incrementDailySponsorCount(kind, utcDay) {
-      const key = dailyBudgetKey(kind, utcDay);
-      const next = (dailyCounts.get(key) ?? 0) + 1;
-      dailyCounts.set(key, next);
-      return next;
+      if (leases.get(key) === leaseId) leases.delete(key);
+      if (broadcastLocks.get(kind) === leaseId) broadcastLocks.delete(kind);
     },
   };
 }
 
-export function createOnrampStore(kv?: KVNamespace): OnrampStore {
+export function createOnrampStore(
+  kv?: KVNamespace,
+  sponsorGuard?: DurableObjectNamespace,
+): OnrampStore {
+  const sponsorOps: Pick<
+    OnrampStore,
+    'tryReserveSponsorSlot' | 'commitSponsorSlot' | 'releaseSponsorSlot'
+  > = sponsorGuard
+    ? {
+        async tryReserveSponsorSlot(req) {
+          const data = await callSponsorGuard(sponsorGuard, '/reserve', {
+            kind: req.kind,
+            address: req.address,
+            orderId: req.orderId,
+            leaseId: req.leaseId,
+            utcDay: req.utcDay,
+            dailyCap: req.dailyCap,
+            oncePerAddress: req.oncePerAddress,
+            cooldownSeconds: req.cooldownSeconds ?? 0,
+          });
+          return Boolean(data.acquired);
+        },
+        async commitSponsorSlot(commit) {
+          await callSponsorGuard(sponsorGuard, '/commit', {
+            kind: commit.kind,
+            address: commit.address,
+            orderId: commit.orderId,
+            leaseId: commit.leaseId,
+            utcDay: commit.utcDay,
+          });
+        },
+        async releaseSponsorSlot(kind, address, orderId, leaseId) {
+          await callSponsorGuard(sponsorGuard, '/release', { kind, address, orderId, leaseId });
+        },
+      }
+    : kv
+      ? {
+          async tryReserveSponsorSlot(req) {
+            if (req.dailyCap <= 0) return false;
+            const leaseKey = sponsorLeaseKey(req.kind, req.address);
+            if (isolateSponsorLocks.has(leaseKey) || isolateBroadcastLocks.has(req.kind)) {
+              return false;
+            }
+            isolateSponsorLocks.set(leaseKey, req.leaseId);
+            isolateBroadcastLocks.set(req.kind, req.leaseId);
+            try {
+              const [alreadyRaw, rawCount, remoteLease] = await Promise.all([
+                kv.get(sponsorAddrKey(req.kind, req.address), 'json') as Promise<{
+                  sponsoredAt?: string;
+                } | null>,
+                kv.get(dailyBudgetKey(req.kind, req.utcDay)),
+                kv.get(leaseKey),
+              ]);
+              const count = rawCount ? Number.parseInt(rawCount, 10) : 0;
+              const prevTs = alreadyRaw?.sponsoredAt ? Date.parse(alreadyRaw.sponsoredAt) : NaN;
+              const blockedByHistory =
+                alreadyRaw !== null &&
+                (req.oncePerAddress ||
+                  (Boolean(req.cooldownSeconds) &&
+                    Number.isFinite(prevTs) &&
+                    Date.now() - prevTs < (req.cooldownSeconds ?? 0) * 1000));
+              if (
+                blockedByHistory ||
+                (Number.isFinite(count) && count >= req.dailyCap) ||
+                remoteLease !== null
+              ) {
+                if (isolateSponsorLocks.get(leaseKey) === req.leaseId) isolateSponsorLocks.delete(leaseKey);
+                if (isolateBroadcastLocks.get(req.kind) === req.leaseId) isolateBroadcastLocks.delete(req.kind);
+                return false;
+              }
+              await kv.put(leaseKey, req.leaseId, { expirationTtl: SPONSOR_LEASE_TTL_SECONDS });
+              return true;
+            } catch (err) {
+              if (isolateSponsorLocks.get(leaseKey) === req.leaseId) isolateSponsorLocks.delete(leaseKey);
+              if (isolateBroadcastLocks.get(req.kind) === req.leaseId) isolateBroadcastLocks.delete(req.kind);
+              throw err;
+            }
+          },
+          async commitSponsorSlot(commit) {
+            const dKey = dailyBudgetKey(commit.kind, commit.utcDay);
+            const leaseKey = sponsorLeaseKey(commit.kind, commit.address);
+            try {
+              const [raw, remoteLease] = await Promise.all([kv.get(dKey), kv.get(leaseKey)]);
+              const prev = raw ? Number.parseInt(raw, 10) : 0;
+              const next = (Number.isFinite(prev) && prev > 0 ? prev : 0) + 1;
+              const ops: Promise<unknown>[] = [
+                kv.put(dKey, String(next), { expirationTtl: DAILY_BUDGET_TTL_SECONDS }),
+                kv.put(
+                  sponsorAddrKey(commit.kind, commit.address),
+                  JSON.stringify({ orderId: commit.orderId, sponsoredAt: new Date().toISOString() }),
+                  { expirationTtl: SPONSOR_ADDR_TTL_SECONDS },
+                ),
+              ];
+              if (remoteLease === commit.leaseId) {
+                ops.push(kv.delete(leaseKey));
+              }
+              await Promise.all(ops);
+            } finally {
+              if (isolateSponsorLocks.get(leaseKey) === commit.leaseId) isolateSponsorLocks.delete(leaseKey);
+              if (isolateBroadcastLocks.get(commit.kind) === commit.leaseId) isolateBroadcastLocks.delete(commit.kind);
+            }
+          },
+          async releaseSponsorSlot(kind, address, _orderId, leaseId) {
+            const leaseKey = sponsorLeaseKey(kind, address);
+            try {
+              const remoteLease = await kv.get(leaseKey);
+              if (remoteLease === leaseId) {
+                await kv.delete(leaseKey);
+              }
+            } finally {
+              if (isolateSponsorLocks.get(leaseKey) === leaseId) isolateSponsorLocks.delete(leaseKey);
+              if (isolateBroadcastLocks.get(kind) === leaseId) isolateBroadcastLocks.delete(kind);
+            }
+          },
+        }
+      : {
+          async tryReserveSponsorSlot(req) {
+            if (req.dailyCap <= 0) return false;
+            const aKey = sponsorAddrKey(req.kind, req.address);
+            const prevAt = memorySponsoredAt.get(aKey);
+            if (prevAt !== undefined) {
+              if (req.oncePerAddress) return false;
+              if (req.cooldownSeconds && Date.now() - prevAt < req.cooldownSeconds * 1000) {
+                return false;
+              }
+            }
+            const count = memoryDailyCounts.get(dailyBudgetKey(req.kind, req.utcDay)) ?? 0;
+            if (count >= req.dailyCap) return false;
+            const key = sponsorLeaseKey(req.kind, req.address);
+            if (memoryLeases.has(key) || memoryBroadcastLocks.has(req.kind)) return false;
+            memoryLeases.set(key, req.leaseId);
+            memoryBroadcastLocks.set(req.kind, req.leaseId);
+            return true;
+          },
+          async commitSponsorSlot(commit) {
+            const dKey = dailyBudgetKey(commit.kind, commit.utcDay);
+            memoryDailyCounts.set(dKey, (memoryDailyCounts.get(dKey) ?? 0) + 1);
+            memorySponsoredAt.set(sponsorAddrKey(commit.kind, commit.address), Date.now());
+            const key = sponsorLeaseKey(commit.kind, commit.address);
+            if (memoryLeases.get(key) === commit.leaseId) memoryLeases.delete(key);
+            if (memoryBroadcastLocks.get(commit.kind) === commit.leaseId) memoryBroadcastLocks.delete(commit.kind);
+          },
+          async releaseSponsorSlot(kind, address, _orderId, leaseId) {
+            const key = sponsorLeaseKey(kind, address);
+            if (memoryLeases.get(key) === leaseId) memoryLeases.delete(key);
+            if (memoryBroadcastLocks.get(kind) === leaseId) memoryBroadcastLocks.delete(kind);
+          },
+        };
+
   if (!kv) {
     if (!warnedUnboundKv) {
       warnedUnboundKv = true;
@@ -163,45 +328,7 @@ export function createOnrampStore(kv?: KVNamespace): OnrampStore {
       async listWalletOrderIds(earthAddress, baseAddress) {
         return [...(memoryWalletIndices.get(walletIndexKey(earthAddress, baseAddress)) ?? [])];
       },
-      async hasSponsoredAddress(kind, address) {
-        return memorySponsored.has(sponsorAddrKey(kind, address));
-      },
-      async markSponsoredAddress(kind, address) {
-        memorySponsored.add(sponsorAddrKey(kind, address));
-      },
-      async hasConsumedSettlement(settlementKey) {
-        return memorySettlements.has(consumedSettlementKey(settlementKey));
-      },
-      async markConsumedSettlement(settlementKey) {
-        memorySettlements.add(consumedSettlementKey(settlementKey));
-      },
-      async tryAcquireSettlementLease(settlementKey) {
-        const key = settlementLeaseKey(settlementKey);
-        if (memorySettlementLeases.has(key)) return false;
-        memorySettlementLeases.add(key);
-        return true;
-      },
-      async releaseSettlementLease(settlementKey) {
-        memorySettlementLeases.delete(settlementLeaseKey(settlementKey));
-      },
-      async tryAcquireSponsorLease(kind, address) {
-        const key = sponsorLeaseKey(kind, address);
-        if (memoryLeases.has(key)) return false;
-        memoryLeases.add(key);
-        return true;
-      },
-      async releaseSponsorLease(kind, address) {
-        memoryLeases.delete(sponsorLeaseKey(kind, address));
-      },
-      async getDailySponsorCount(kind, utcDay) {
-        return memoryDailyCounts.get(dailyBudgetKey(kind, utcDay)) ?? 0;
-      },
-      async incrementDailySponsorCount(kind, utcDay) {
-        const key = dailyBudgetKey(kind, utcDay);
-        const next = (memoryDailyCounts.get(key) ?? 0) + 1;
-        memoryDailyCounts.set(key, next);
-        return next;
-      },
+      ...sponsorOps,
     };
   }
 
@@ -228,88 +355,6 @@ export function createOnrampStore(kv?: KVNamespace): OnrampStore {
       const rawIdx = (await kv.get(walletIndexKey(earthAddress, baseAddress), 'json')) as unknown;
       return Array.isArray(rawIdx) ? rawIdx.filter((v): v is string => typeof v === 'string') : [];
     },
-    async hasSponsoredAddress(kind, address) {
-      const marker = await kv.get(sponsorAddrKey(kind, address));
-      return marker !== null;
-    },
-    async markSponsoredAddress(kind, address, orderId) {
-      await kv.put(
-        sponsorAddrKey(kind, address),
-        JSON.stringify({ orderId, sponsoredAt: new Date().toISOString() }),
-        { expirationTtl: SPONSOR_ADDR_TTL_SECONDS },
-      );
-    },
-    async hasConsumedSettlement(settlementKey) {
-      const marker = await kv.get(consumedSettlementKey(settlementKey));
-      return marker !== null;
-    },
-    async markConsumedSettlement(settlementKey, orderId) {
-      await kv.put(
-        consumedSettlementKey(settlementKey),
-        JSON.stringify({ orderId, consumedAt: new Date().toISOString() }),
-        { expirationTtl: CONSUMED_SETTLEMENT_TTL_SECONDS },
-      );
-    },
-    async tryAcquireSettlementLease(settlementKey, orderId) {
-      const key = settlementLeaseKey(settlementKey);
-      if (isolateSettlementLocks.has(key)) {
-        return false;
-      }
-      isolateSettlementLocks.add(key);
-      try {
-        const remote = await kv.get(key);
-        if (remote !== null) {
-          isolateSettlementLocks.delete(key);
-          return false;
-        }
-        await kv.put(key, orderId, { expirationTtl: SPONSOR_LEASE_TTL_SECONDS });
-        return true;
-      } catch (err) {
-        isolateSettlementLocks.delete(key);
-        throw err;
-      }
-    },
-    async releaseSettlementLease(settlementKey) {
-      const key = settlementLeaseKey(settlementKey);
-      isolateSettlementLocks.delete(key);
-      await kv.delete(key);
-    },
-    async tryAcquireSponsorLease(kind, address, orderId) {
-      const key = sponsorLeaseKey(kind, address);
-      if (isolateSponsorLocks.has(key)) {
-        return false;
-      }
-      isolateSponsorLocks.add(key);
-      try {
-        const remote = await kv.get(key);
-        if (remote !== null) {
-          isolateSponsorLocks.delete(key);
-          return false;
-        }
-        await kv.put(key, orderId, { expirationTtl: SPONSOR_LEASE_TTL_SECONDS });
-        return true;
-      } catch (err) {
-        isolateSponsorLocks.delete(key);
-        throw err;
-      }
-    },
-    async releaseSponsorLease(kind, address) {
-      const key = sponsorLeaseKey(kind, address);
-      isolateSponsorLocks.delete(key);
-      await kv.delete(key);
-    },
-    async getDailySponsorCount(kind, utcDay) {
-      const raw = await kv.get(dailyBudgetKey(kind, utcDay));
-      const parsed = raw ? Number.parseInt(raw, 10) : 0;
-      return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
-    },
-    async incrementDailySponsorCount(kind, utcDay) {
-      const key = dailyBudgetKey(kind, utcDay);
-      const raw = await kv.get(key);
-      const prev = raw ? Number.parseInt(raw, 10) : 0;
-      const next = (Number.isFinite(prev) && prev > 0 ? prev : 0) + 1;
-      await kv.put(key, String(next), { expirationTtl: DAILY_BUDGET_TTL_SECONDS });
-      return next;
-    },
+    ...sponsorOps,
   };
 }

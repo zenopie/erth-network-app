@@ -1,6 +1,6 @@
 # Earth Network Web App (`erth.network`)
 
-The official website, live network dashboard, handle directory, chain explorer, and Earth Wallet browser companion for **Earth Network** (`earth-3`).
+The official website, live network dashboard, handle directory, chain explorer, and Earth Wallet browser companion for **Earth Network** (`earth-4`).
 
 > **People are private; power and public money are public.**
 
@@ -10,7 +10,7 @@ Every private action on Earth—passport proof-of-personhood registration, daily
 
 - **Read-only by default:** Browse live chain metrics, pools, governance, handles, and the block explorer with zero cookies, zero `localStorage`, zero analytics, and zero third-party scripts or fonts.
 - **Optional non-custodial browser wallet (`window.earth`):** When Earth Wallet browser extension is installed and explicitly approved by the user, `/wallet`, `/markets`, `/anml`, `/govern`, and `/handles` delegate shielded transactions and `erthpay1…` payment disclosure verification directly to the extension. Spend keys (`ask`, `id_secret`) and recovery phrases never leave the wallet.
-- **Direct public reads** from `lcd.erth.network`, `rpc.erth.network`, and `api.erth.network` (`earth-3`).
+- **Direct public reads** from `lcd.erth.network`, `rpc.erth.network`, and `api.erth.network` (`earth-4`).
 
 ## Routes
 
@@ -39,7 +39,7 @@ npm run check      # run all chain, AMM, handle & viewing-key checks
 npm run build      # production bundle -> build/
 ```
 
-Point dev proxies at mainnet (`earth-3`) with:
+Point dev proxies at mainnet (`earth-4`) with:
 
 ```bash
 EARTH_LCD=https://lcd.erth.network EARTH_RPC=https://rpc.erth.network EARTH_API=https://api.erth.network npm run dev

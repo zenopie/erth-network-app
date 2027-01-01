@@ -1,19 +1,22 @@
 import { bech32m } from "@scure/base";
 
 /**
- * Structural BIP-350 bech32m decoders & validators for Earth Network (earth-3)
- * shielded addresses, Orchard-grade viewing keys, and per-tx payment disclosures.
+ * Structural BIP-350 bech32m decoders & validators for Earth Network (earth-4)
+ * Orchard-style diversified shielded addresses, viewing keys, and per-tx payment disclosures.
  *
- * Canonical payloads (no 90-char BIP-173 cap):
- *   erthz1...   (65B):  0x01 || owner_pk(32) || ek_pub(32)
- *   erthfvk1... (161B): 0x01 || ak_x(32) || ak_y(32) || nk(32) || ek(32) || ovk(32)
- *   erthivk1... (65B):  0x01 || owner_pk(32) || ek(32)
- *   erthovk1... (33B):  0x01 || ovk(32)
- *   erthpay1... (132B): 0x01 || tx_hash(32) || action_idx(u16 BE) || recipient_payload(65) || esk(32)
+ * Canonical payloads (version 0x02):
+ *   erthz1...   (76B):  0x02 || diversifier(11) || compress(pk_d)(32) || compress(auth_d)(32)
+ *   erthfvk1... (129B): 0x02 || compress(ak)(32) || nk(32) || rivk(32) || compress(msg_pk)(32)
+ *   erthivk1... (97B):  0x02 || dk(32) || ivk(32) || compress(msg_pk)(32)
+ *   erthovk1... (33B):  0x02 || ovk(32)
+ *   erthpay1... (143B): 0x02 || tx_hash(32) || action_idx(u16 BE) || recipient_payload(76) || esk(32)
  */
 
 const FR_MODULUS =
   21888242871839275222246405745257275088548364400416034343698204186575808495617n;
+const GRUMPKIN_N =
+  21888242871839275222246405745257275088696311157297823662689037894645226208583n;
+const HALF_FR = (FR_MODULUS - 1n) >> 1n;
 const GRUMPKIN_B = FR_MODULUS - 17n;
 
 function bytesToBigIntBE(bytes) {
@@ -32,27 +35,55 @@ function bytesToHex(bytes) {
   return s;
 }
 
+function modPowFr(base, exp) {
+  let result = 1n;
+  let b = ((base % FR_MODULUS) + FR_MODULUS) % FR_MODULUS;
+  let e = exp;
+  while (e > 0n) {
+    if (e & 1n) result = (result * b) % FR_MODULUS;
+    b = (b * b) % FR_MODULUS;
+    e >>= 1n;
+  }
+  return result;
+}
+
 function isCanonicalFr(bytes) {
   return bytes.length === 32 && bytesToBigIntBE(bytes) < FR_MODULUS;
 }
 
-function isNonInfinityGrumpkinPoint(xBytes, yBytes) {
-  if (!isCanonicalFr(xBytes) || !isCanonicalFr(yBytes)) return false;
-  const x = bytesToBigIntBE(xBytes);
-  const y = bytesToBigIntBE(yBytes);
-  if (x === 0n && y === 0n) return false;
-  const lhs = (y * y) % FR_MODULUS;
-  const rhs = ((((x * x) % FR_MODULUS) * x) % FR_MODULUS + GRUMPKIN_B) % FR_MODULUS;
-  return lhs === rhs;
+function isNonZeroCanonicalFr(bytes) {
+  if (bytes.length !== 32) return false;
+  const v = bytesToBigIntBE(bytes);
+  return v > 0n && v < FR_MODULUS;
 }
 
-function decodeBech32mPayload(input, expectedHrp, expectedLen, expectedVersion = 1) {
+function isNonZeroCanonicalGrumpkinScalar(bytes) {
+  if (bytes.length !== 32) return false;
+  const v = bytesToBigIntBE(bytes);
+  return v > 0n && v < GRUMPKIN_N;
+}
+
+export function isValidCompressedGrumpkin(bytes) {
+  if (bytes.length !== 32) return false;
+  if ((bytes[0] & 0x40) !== 0) return false;
+  let x = BigInt(bytes[0] & 0x7f);
+  for (let i = 1; i < 32; i++) x = (x << 8n) | BigInt(bytes[i]);
+  if (x >= FR_MODULUS) return false;
+  const rhs = (((((x * x) % FR_MODULUS) * x) % FR_MODULUS) + GRUMPKIN_B) % FR_MODULUS;
+  return rhs !== 0n && modPowFr(rhs, HALF_FR) === 1n;
+}
+
+function decodeBech32mPayload(input, expectedHrp, expectedLen, expectedVersion = 2) {
   const s = String(input ?? "").trim();
   if (!s) throw new Error(`Empty ${expectedHrp} string`);
+  if (!/^[\x21-\x7e]+$/.test(s)) {
+    throw new Error("Non-ASCII character in bech32m");
+  }
   if (s !== s.toLowerCase() && s !== s.toUpperCase()) {
     throw new Error("Mixed case bech32m");
   }
-  const { prefix, words } = bech32m.decode(s.toLowerCase(), false);
+  const expectedChars = expectedHrp.length + 1 + Math.ceil((expectedLen * 8) / 5) + 6;
+  const { prefix, words } = bech32m.decode(s.toLowerCase(), expectedChars);
   if (prefix !== expectedHrp) {
     throw new Error(`Expected prefix "${expectedHrp}", got "${prefix}"`);
   }
@@ -67,30 +98,40 @@ function decodeBech32mPayload(input, expectedHrp, expectedLen, expectedVersion =
 }
 
 export function decodeFullViewingKey(input) {
-  const b = decodeBech32mPayload(input, "erthfvk", 161);
-  const akX = b.slice(1, 33);
-  const akY = b.slice(33, 65);
-  const nk = b.slice(65, 97);
-  if (!isNonInfinityGrumpkinPoint(akX, akY)) {
-    throw new Error("Invalid Grumpkin spend-auth key ak");
+  const b = decodeBech32mPayload(input, "erthfvk", 129);
+  const ak = b.slice(1, 33);
+  const nk = b.slice(33, 65);
+  const rivk = b.slice(65, 97);
+  const msgPk = b.slice(97, 129);
+  if (!isValidCompressedGrumpkin(ak)) {
+    throw new Error("Invalid compressed Grumpkin spend-auth key ak");
   }
   if (!isCanonicalFr(nk)) throw new Error("Non-canonical nk");
+  if (!isCanonicalFr(rivk)) throw new Error("Non-canonical rivk");
+  if (!isValidCompressedGrumpkin(msgPk)) {
+    throw new Error("Invalid compressed Grumpkin message-auth key msg_pk");
+  }
   return {
-    akXHex: bytesToHex(akX),
-    akYHex: bytesToHex(akY),
+    akHex: bytesToHex(ak),
     nkHex: bytesToHex(nk),
-    ekHex: bytesToHex(b.slice(97, 129)),
-    ovkHex: bytesToHex(b.slice(129, 161)),
+    rivkHex: bytesToHex(rivk),
+    msgPkHex: bytesToHex(msgPk),
   };
 }
 
 export function decodeIncomingViewingKey(input) {
-  const b = decodeBech32mPayload(input, "erthivk", 65);
-  const ownerPk = b.slice(1, 33);
-  if (!isCanonicalFr(ownerPk)) throw new Error("Non-canonical owner_pk");
+  const b = decodeBech32mPayload(input, "erthivk", 97);
+  const dk = b.slice(1, 33);
+  const ivk = b.slice(33, 65);
+  const msgPk = b.slice(65, 97);
+  if (!isNonZeroCanonicalFr(ivk)) throw new Error("Invalid or zero ivk");
+  if (!isValidCompressedGrumpkin(msgPk)) {
+    throw new Error("Invalid compressed Grumpkin message-auth key msg_pk");
+  }
   return {
-    ownerPkHex: bytesToHex(ownerPk),
-    ekHex: bytesToHex(b.slice(33, 65)),
+    dkHex: bytesToHex(dk),
+    ivkHex: bytesToHex(ivk),
+    msgPkHex: bytesToHex(msgPk),
   };
 }
 
@@ -102,23 +143,34 @@ export function decodeOutgoingViewingKey(input) {
 }
 
 export function decodePaymentDisclosure(input) {
-  const b = decodeBech32mPayload(input, "erthpay", 132);
+  const b = decodeBech32mPayload(input, "erthpay", 143);
   const txHashHex = bytesToHex(b.slice(1, 33));
   const actionIndex = (b[33] << 8) | b[34];
-  const recipientPayload = b.slice(35, 100);
-  if (recipientPayload[0] !== 1) {
+  const recipientPayload = b.slice(35, 111);
+  if (recipientPayload[0] !== 2) {
     throw new Error(`Unsupported recipient version ${recipientPayload[0]}`);
   }
-  const ownerPk = recipientPayload.slice(1, 33);
-  if (!isCanonicalFr(ownerPk)) throw new Error("Non-canonical recipient owner_pk");
+  const diversifier = recipientPayload.slice(1, 12);
+  const pkD = recipientPayload.slice(12, 44);
+  const authD = recipientPayload.slice(44, 76);
+  if (!isValidCompressedGrumpkin(pkD)) {
+    throw new Error("Invalid compressed Grumpkin pk_d in payment disclosure");
+  }
+  if (!isValidCompressedGrumpkin(authD)) {
+    throw new Error("Invalid compressed Grumpkin auth_d in payment disclosure");
+  }
   const recipientAddress = bech32m.encode("erthz", bech32m.toWords(recipientPayload), false);
-  const eskHex = bytesToHex(b.slice(100, 132));
+  const esk = b.slice(111, 143);
+  if (!isNonZeroCanonicalGrumpkinScalar(esk)) {
+    throw new Error("Invalid ephemeral secret key esk");
+  }
   return {
     txHashHex,
     actionIndex,
     recipientAddress,
-    ownerPkHex: bytesToHex(ownerPk),
-    ekPubHex: bytesToHex(recipientPayload.slice(33, 65)),
-    eskHex,
+    diversifierHex: bytesToHex(diversifier),
+    pkDHex: bytesToHex(pkD),
+    authDHex: bytesToHex(authD),
+    eskHex: bytesToHex(esk),
   };
 }

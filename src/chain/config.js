@@ -1,4 +1,4 @@
-// Earth Network (earth-3) chain connection settings.
+// Earth Network (earth-4) chain connection settings.
 //
 // Earth is a sovereign Cosmos SDK chain with a public layer and a private one.
 // Public reads go directly to LCD/RPC/API with zero cookies or analytics.

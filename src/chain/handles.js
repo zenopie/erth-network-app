@@ -1,5 +1,6 @@
 import { bech32m } from "@scure/base";
 import { EARTH_API_URL, EARTH_CHAIN_ID, EARTH_LCD_URL } from "./config";
+import { isValidCompressedGrumpkin } from "./viewingKeys";
 import { short } from "../utils/format";
 
 /**
@@ -24,10 +25,8 @@ export const MAX_AHEAD_SECONDS = 10 * 365 * 86400;
 const STREAM_RESTARTS = 3;
 
 const SHIELDED_HRP = "erthz";
-const SHIELDED_VERSION = 1;
-const SHIELDED_BYTES = 65; // 1-byte version (0x01) || 32-byte owner_pk || 32-byte x25519_pk
-const FR_MODULUS =
-  21888242871839275222246405745257275088548364400416034343698204186575808495617n;
+const SHIELDED_VERSION = 2;
+const SHIELDED_BYTES = 76; // 1-byte version (0x02) || 11-byte diversifier || 32-byte compressed pk_d || 32-byte compressed auth_d
 
 /** Whether `h` is a handle as the chain spells one. */
 export function validHandle(h) {
@@ -53,23 +52,23 @@ export function statusAt(e, now) {
   return FREE;
 }
 
-/** Lightweight bech32m structural check for an `erthz1…` shielded address. */
+/** Lightweight bech32m structural check for a diversified `erthz1…` shielded address. */
 export function addressProblem(a) {
   const s = String(a ?? "").trim();
   if (!s) return "empty shielded address";
   if (s !== s.toLowerCase()) return "shielded address must be lowercase";
   try {
-    const { prefix, words } = bech32m.decode(s, 128);
+    const { prefix, words } = bech32m.decode(s, 160);
     if (prefix !== SHIELDED_HRP) return `unexpected prefix "${prefix}"`;
     const bytes = bech32m.fromWords(words);
     if (bytes.length !== SHIELDED_BYTES) return `expected ${SHIELDED_BYTES} bytes, got ${bytes.length}`;
     if (bytes[0] !== SHIELDED_VERSION) return `unknown shielded address version ${bytes[0]}`;
-    if (bytes.slice(1, 33).every((b) => b === 0) || bytes.slice(33, 65).every((b) => b === 0)) {
-      return "zero key in shielded address";
+    if (!isValidCompressedGrumpkin(bytes.slice(12, 44))) {
+      return "invalid compressed Grumpkin pk_d in shielded address";
     }
-    let ownerPk = 0n;
-    for (let i = 1; i < 33; i++) ownerPk = (ownerPk << 8n) | BigInt(bytes[i]);
-    if (ownerPk >= FR_MODULUS) return "non-canonical owner_pk in shielded address";
+    if (!isValidCompressedGrumpkin(bytes.slice(44, 76))) {
+      return "invalid compressed Grumpkin auth_d in shielded address";
+    }
     return "";
   } catch (err) {
     return `not a valid shielded address (${err.message})`;

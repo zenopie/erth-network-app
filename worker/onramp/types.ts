@@ -1,24 +1,4 @@
-export const ONRAMP_RAILS = [
-  { id: 'venmo', label: 'Venmo' },
-  { id: 'zelle', label: 'Zelle' },
-  { id: 'cashapp', label: 'Cash App' },
-  { id: 'paypal', label: 'PayPal' },
-  { id: 'wise', label: 'Wise' },
-  { id: 'revolut', label: 'Revolut' },
-] as const;
-
-export type OnrampRailId = (typeof ONRAMP_RAILS)[number]['id'];
-
-export const ONRAMP_RAIL_IDS: readonly OnrampRailId[] = ONRAMP_RAILS.map((r) => r.id);
-
-export function isOnrampRailId(value: unknown): value is OnrampRailId {
-  return typeof value === 'string' && (ONRAMP_RAIL_IDS as readonly string[]).includes(value);
-}
-
 export type OnrampOrderStatus =
-  | 'awaiting_payment'
-  | 'settling_on_base'
-  | 'ready_to_bridge'
   | 'bridging_to_earth'
   | 'ready_for_ibc'
   | 'complete'
@@ -29,27 +9,16 @@ export type GasSponsorStatus = 'pending_stub' | 'skipped' | 'granted' | 'failed'
 export type FeeGrantStatus = GasSponsorStatus;
 
 export interface OnrampEnv {
-  /** Peer P2P swap web URL (defaults to https://app.peer.xyz/swap). No API key required. */
-  PEER_SWAP_APP_URL?: string;
-  BASE_RPC_URL?: string;
-  /** Optional non-custodial Base ETH gas-dust sponsor (never holds user USDC). */
-  BASE_GAS_SPONSOR_URL?: string;
-  BASE_GAS_SPONSOR_AUTH_TOKEN?: string;
-  BASE_GAS_SPONSOR_PRIVATE_KEY?: string;
-  BASE_GAS_DRIP_WEI?: string;
   /** Max daily gas sponsorships across all users (default 100). */
   MAX_DAILY_GAS_SPONSORS?: string;
-  SKIP_GO_API_KEY?: string;
-  SKIP_GO_API_URL?: string;
   EARTH_CHAIN_ID?: string;
   EARTH_LCD_URL?: string;
   EARTH_IBC_USDC_DENOM?: string;
-  EARTH_INJECTIVE_TREASURY_ADDRESS?: string;
   INJECTIVE_USDC_DENOM?: string;
   INJECTIVE_LCD_URL?: string;
   INJECTIVE_EVM_RPC_URL?: string;
   INJECTIVE_TO_EARTH_CHANNEL?: string;
-  /** Optional non-custodial Injective INJ gas-dust sponsor for 2-leg IBC MsgTransfer. */
+  /** Optional non-custodial Injective INJ gas-dust sponsor for IBC MsgTransfer. */
   INJECTIVE_GAS_SPONSOR_PRIVATE_KEY?: string;
   INJECTIVE_GAS_DRIP_WEI?: string;
   /** Optional non-custodial Earth x/feegrant uerth gas sponsor (never holds user USDC). */
@@ -60,50 +29,12 @@ export interface OnrampEnv {
   EARTH_FEEGRANT_TTL_DAYS?: string;
   ONRAMP_APP_ORIGIN?: string;
   ONRAMP_ORDERS?: KVNamespace;
+  ONRAMP_SPONSOR_GUARD?: DurableObjectNamespace;
   ASSETS?: Fetcher;
 }
 
-export interface OnrampAmountSuggestion {
-  suggestedAmount: string;
-  percentDifference: string;
-  rail: string;
-  paymentAmount: string;
-  paymentCurrency: string;
-  tokenAmount: string;
-}
-
-export interface RailAvailability {
-  rail: OnrampRailId;
-  label: string;
-  available: boolean;
-  quoteCount: number;
-  estimatedUsdc?: string;
-  errorCode?: string;
-  errorMessage?: string;
-}
-
-export interface OnrampAvailabilityResponse {
-  amountUsd: string;
-  available: boolean;
-  availableRails: OnrampRailId[];
-  rails: RailAvailability[];
-  nearbySuggestions: {
-    below: OnrampAmountSuggestion[];
-    above: OnrampAmountSuggestion[];
-  };
-  liquidityMessage: string | null;
-}
-
-export interface CheckoutRequestBody {
-  amountUsd: string | number;
-  earthAddress: string;
-  /** User-owned Base (8453) address derived on-device (`m/44'/60'/0'/0/0`). */
-  baseAddress: string;
-  preferredRail?: OnrampRailId;
-}
-
-export interface SkipGoRoutePlan {
-  strategy: 'direct_base_to_earth' | 'two_leg_base_to_injective_then_ibc';
+export interface BridgeRoutePlan {
+  strategy: 'two_leg_base_to_injective_then_ibc';
   sourceChainId: string;
   sourceAssetDenom: string;
   intermediateChainId: string;
@@ -115,31 +46,6 @@ export interface SkipGoRoutePlan {
   txCount: number;
   executionState: 'awaiting_user_signature' | 'submitted';
   note: string;
-}
-
-export interface UnsignedBaseTxPayload {
-  to: string;
-  data: string;
-  value: string;
-  gasLimit: string;
-}
-
-export interface PreparedBridgePayload {
-  orderId: string;
-  chainId: number;
-  fromAddress: string;
-  nonce: number;
-  maxPriorityFeePerGas: string;
-  maxFeePerGas: string;
-  approveTx: UnsignedBaseTxPayload | null;
-  bridgeTx: UnsignedBaseTxPayload;
-  estimatedAmountOut: string | null;
-  routeStrategy: SkipGoRoutePlan['strategy'];
-}
-
-export interface SubmitSignedBridgeRequestBody {
-  signedApproveTxHex?: string | null;
-  signedBridgeTxHex: string;
 }
 
 export interface PreparedIbcTransferPayload {
@@ -171,23 +77,24 @@ export interface BridgeTransferLeg {
   receiveTxHash: string | null;
 }
 
+/**
+ * Stored bridge order record. Legacy `base*` / `checkout*` fields are retained
+ * strictly for JSON wire compatibility with existing Earth Wallet iOS clients.
+ */
 export interface OnrampOrderRecord {
   orderId: string;
   earthAddress: string;
-  /** User-controlled Base (8453) settlement address (never custodial). */
+  /** User-controlled EVM/Injective address (0x..., never custodial). */
   baseAddress: string;
   /** Unified user-controlled Injective (`inj1...`) address derived from `baseAddress`. */
   injectiveAddress?: string;
   earthChainId: string;
   amountUsd: string;
-  /** Base USDC base-unit snapshot (6 decimals) recorded before P2P swap starts. */
   initialBaseUsdcBaseUnits: string;
-  /** Base block number snapshot at checkout creation (used to verify Peer Escrow Transfer logs). */
   initialBaseBlockNumber: string;
-  /** True only when Base USDC arrival was verified as a Peer Escrow/Orchestrator Transfer log. */
   peerVerifiedSettlement: boolean;
   settledUsdcAmount: string | null;
-  preferredRail: OnrampRailId | null;
+  preferredRail: string | null;
   status: OnrampOrderStatus;
   checkoutUrl: string;
   embeddedCheckoutUrl: string;
@@ -200,12 +107,14 @@ export interface OnrampOrderRecord {
   bridgeTxHash: string | null;
   bridgeState: string | null;
   bridgeTransfers: BridgeTransferLeg[];
-  bridgeRoute: SkipGoRoutePlan | null;
+  bridgeRoute: BridgeRoutePlan | null;
   ibcTxHash?: string | null;
   ibcSentAmountUnits?: string | null;
   initialEarthUsdcBaseUnits?: string | null;
   feeGrantStatus: FeeGrantStatus;
   feeGrantTxHash: string | null;
+  /** Internal flag preventing repeated Earth LCD/lock polls once feegrant outcome is settled. */
+  feeGrantResolved?: boolean;
   errorCode: string | null;
   errorMessage: string | null;
   createdAt: string;
@@ -220,7 +129,7 @@ export interface OnrampOrderPublicView {
   earthChainId: string;
   amountUsd: string;
   settledUsdcAmount: string | null;
-  preferredRail: OnrampRailId | null;
+  preferredRail: string | null;
   status: OnrampOrderStatus;
   statusLabel: string;
   baseSettlementTxHash: string | null;
@@ -264,7 +173,7 @@ export interface CheckoutResponse {
   status: OnrampOrderStatus;
   checkoutUrl: string;
   embeddedCheckoutUrl: string;
-  preferredRail: OnrampRailId | null;
+  preferredRail: string | null;
 }
 
 export interface ApiErrorBody {
@@ -277,12 +186,6 @@ export interface ApiErrorBody {
 
 export function statusLabelFor(status: OnrampOrderStatus): string {
   switch (status) {
-    case 'awaiting_payment':
-      return 'Awaiting P2P swap';
-    case 'settling_on_base':
-      return 'Settling on Base';
-    case 'ready_to_bridge':
-      return 'Ready to sign bridge';
     case 'bridging_to_earth':
       return 'Bridging to Earth Network';
     case 'ready_for_ibc':

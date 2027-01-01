@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-# Configures optional Cloudflare Worker secrets for the permissionless
-# Peer P2P Swap + Skip:Go on-ramp (`https://pay.erth.network`).
+# Configures optional Cloudflare Worker secrets for the non-custodial
+# Injective -> Earth IBC bridge helper (`https://pay.erth.network`).
 #
-# No Peer merchant API key or webhook secret is needed!
+# Note: Non-secret config (`INJECTIVE_TO_EARTH_CHANNEL`, `EARTH_IBC_USDC_DENOM`)
+# lives in `wrangler.jsonc` under `"vars"` so it does not collide with Wrangler secrets.
+#
 # Usage:
 #   ./scripts/setup-cloudflare-onramp.sh
 set -euo pipefail
@@ -36,10 +38,8 @@ put_secret() {
   fi
 }
 
-put_secret "EARTH_IBC_USDC_DENOM" "Canonical Earth IBC USDC denom (ibc/...)"
-put_secret "SKIP_GO_API_KEY" "[Optional] Skip:Go API key"
-put_secret "BASE_GAS_SPONSOR_PRIVATE_KEY" "[Optional, already set if generated] Base ETH dust sponsor 32-byte hex key"
-put_secret "EARTH_FEEGRANT_GRANTER_PRIVATE_KEY" "[Optional, already set if generated] Earth x/feegrant sponsor 32-byte hex key"
+put_secret "INJECTIVE_GAS_SPONSOR_PRIVATE_KEY" "[Optional] Injective INJ dust sponsor 32-byte hex key"
+put_secret "EARTH_FEEGRANT_GRANTER_PRIVATE_KEY" "[Optional] Earth x/feegrant sponsor 32-byte hex key"
 
 echo ""
-echo "Done! Your permissionless P2P on-ramp Worker is live at https://pay.erth.network"
+echo "Done! Remember to set INJECTIVE_TO_EARTH_CHANNEL and EARTH_IBC_USDC_DENOM in wrangler.jsonc before deploying."

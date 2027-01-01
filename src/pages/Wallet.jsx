@@ -8,6 +8,20 @@ import { formatAmount } from "../utils/format";
 import { useEarthWallet } from "../wallet/WalletContext";
 import styles from "./Pages.module.css";
 
+const SHIELDED_MEMO_MAX_BYTES = 512;
+const PUBLIC_MEMO_MAX_BYTES = 256;
+
+function isShieldedRecipient(raw) {
+  const s = String(raw ?? "").trim();
+  if (!s) return false;
+  if (s !== s.toLowerCase() && s !== s.toUpperCase()) return false;
+  return s.toLowerCase().startsWith("erthz1");
+}
+
+function utf8ByteLength(str) {
+  return new TextEncoder().encode(str).length;
+}
+
 export default function Wallet() {
   const {
     installed,
@@ -45,9 +59,16 @@ export default function Wallet() {
     const to = searchParams.get("to");
     if (to) {
       setRecipient(to);
-      if (to.startsWith("erthz1")) setMode("shielded");
+      if (isShieldedRecipient(to)) setMode("shielded");
     }
   }, [searchParams]);
+
+  const trimmedRecipient = recipient.trim();
+  const recipientIsShielded = isShieldedRecipient(trimmedRecipient);
+  const effectiveMode = recipientIsShielded ? "shielded" : mode;
+  const isEncryptedMemo = recipientIsShielded;
+  const maxMemoBytes = isEncryptedMemo ? SHIELDED_MEMO_MAX_BYTES : PUBLIC_MEMO_MAX_BYTES;
+  const memoBytes = utf8ByteLength(memo.trim());
 
   const handleSend = async (e) => {
     e.preventDefault();
@@ -57,12 +78,16 @@ export default function Wallet() {
     try {
       const micro = toMicro(amount, denom);
       if (micro === "0") throw new Error("Enter an amount greater than 0.");
+      const cleanMemo = memo.trim();
+      if (utf8ByteLength(cleanMemo) > maxMemoBytes) {
+        throw new Error(`Memo exceeds the ${maxMemoBytes}-byte UTF-8 limit.`);
+      }
       const res = await send({
-        recipient: recipient.trim(),
+        recipient: trimmedRecipient,
         denom,
         amount: micro,
-        mode: recipient.trim().startsWith("erthz1") ? "shielded" : mode,
-        memo: memo.trim(),
+        mode: effectiveMode,
+        memo: cleanMemo,
       });
       setTxNotice({
         label: "Transfer broadcast",
@@ -361,8 +386,8 @@ export default function Wallet() {
                 <span className={styles.fieldLabel}>Source Layer</span>
                 <select
                   className={styles.select}
-                  value={recipient.trim().startsWith("erthz1") ? "shielded" : mode}
-                  disabled={recipient.trim().startsWith("erthz1")}
+                  value={effectiveMode}
+                  disabled={recipientIsShielded}
                   onChange={(e) => setMode(e.target.value)}
                 >
                   <option value="shielded">Shielded (ZK)</option>
@@ -382,15 +407,24 @@ export default function Wallet() {
               />
             </label>
             <label className={styles.field}>
-              <span className={styles.fieldLabel}>Memo (optional)</span>
+              <span className={styles.fieldLabel} style={{ display: "flex", justifyContent: "space-between" }}>
+                <span>Memo (optional)</span>
+                <span style={{ opacity: memoBytes > maxMemoBytes ? 1 : 0.65, color: memoBytes > maxMemoBytes ? "#ef4444" : undefined }}>
+                  {memoBytes}/{maxMemoBytes}B
+                </span>
+              </span>
               <input
                 className={styles.input}
-                placeholder="Optional note"
+                placeholder={
+                  isEncryptedMemo
+                    ? "Encrypted ZIP-302 memo (up to 512B)"
+                    : "Optional public memo (published on-chain, up to 256B)"
+                }
                 value={memo}
                 onChange={(e) => setMemo(e.target.value)}
               />
             </label>
-            <button type="submit" className="btn btn-primary" disabled={busy || !canSend}>
+            <button type="submit" className="btn btn-primary" disabled={busy || !canSend || memoBytes > maxMemoBytes}>
               {busy ? "Confirm in Extension…" : !canSend ? "Use Native Wallet Tab" : "Send"}
             </button>
           </form>
@@ -504,7 +538,7 @@ export default function Wallet() {
                     {disclosureResult.recipientAddress.slice(-8)}
                   </span>
                 </div>
-                {disclosureResult.verified && (
+                {disclosureResult.verified ? (
                   <>
                     <div className="kv-row">
                       <span className="kv-label">Verified Amount</span>
@@ -523,6 +557,13 @@ export default function Wallet() {
                       </div>
                     )}
                   </>
+                ) : (
+                  <div className="kv-row">
+                    <span className="kv-label">Verification</span>
+                    <span style={{ color: "#f59e0b", fontSize: 12 }}>
+                      Structural decode only — NOT cryptographically verified on-chain (requires Earth Wallet desktop extension).
+                    </span>
+                  </div>
                 )}
               </div>
             )}

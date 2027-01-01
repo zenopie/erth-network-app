@@ -111,6 +111,7 @@ function toOption(o) {
   return {
     id: Number(o.id),
     stream: str(o.stream),
+    title: str(o.title),
     description: str(o.description),
     kind: str(o.kind),
     recipient: str(o.recipient),

@@ -27,7 +27,6 @@ const FALLBACK_INJECTIVE_EVM_RPC_URLS = [
   'https://sentry.evm-rpc.injective.network',
   'https://injective-evm-rpc.publicnode.com',
 ] as const;
-export const DEFAULT_INJECTIVE_TO_EARTH_CHANNEL = 'channel-517';
 export const INJECTIVE_USDC_EVM_ADDRESS = '0xa00C59fF5a080D2b954d0c75e46E22a0c371235a' as Address;
 export const DEFAULT_INJECTIVE_USDC_BANK_DENOM = `erc20:${INJECTIVE_USDC_EVM_ADDRESS}`;
 
@@ -37,6 +36,9 @@ const MAX_INJ_GAS_DRIP_WEI = 2_000_000_000_000_000n; // 0.002 INJ hard cap
 // Injective `erc20:0xa00C...` USDC runs an EVM bank transfer hook using ~315k-330k gas.
 const DEFAULT_IBC_GAS_LIMIT = '450000';
 const DEFAULT_IBC_FEE_INJ = '225000000000000'; // 0.000225 INJ (500000000inj * 450k)
+const MIN_IBC_GAS_LIMIT = 350_000n;
+const MIN_IBC_USDC_BASE_UNITS = 1_000_000n; // $1.00 minimum matching /recover-injective-usdc
+const MIN_IBC_TIMEOUT_LEAD_NS = 60n * 1_000_000_000n; // >= 60s in the future
 const MAX_SIGNED_IBC_TX_BYTES = 8_192;
 const IBC_TIMEOUT_NS = 15n * 60n * 1_000_000_000n; // 15 minutes
 
@@ -74,8 +76,21 @@ function earthLcdUrl(env: OnrampEnv): string {
   return url;
 }
 
+export class BridgeConfigError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'BridgeConfigError';
+  }
+}
+
 export function injectiveChannelToEarth(env: OnrampEnv): string {
-  return env.INJECTIVE_TO_EARTH_CHANNEL?.trim() || DEFAULT_INJECTIVE_TO_EARTH_CHANNEL;
+  const ch = env.INJECTIVE_TO_EARTH_CHANNEL?.trim() ?? '';
+  if (!/^channel-\d+$/.test(ch)) {
+    throw new BridgeConfigError(
+      'Injective → Earth IBC bridge channel is not configured for earth-4 yet.',
+    );
+  }
+  return ch;
 }
 
 export function injectiveUsdcBankDenom(env: OnrampEnv): string {
@@ -146,7 +161,7 @@ export async function getEarthIbcUsdcBalance(params: {
 
 /**
  * Non-custodial Injective INJ gas-dust sponsor over Injective EVM (`chainId 1776`).
- * Drips tiny INJ dust (`0.0005 INJ`) so the user's unified `inj1...` account exists
+ * Drips tiny INJ dust (`0.0008 INJ` default) so the user's unified `inj1...` account exists
  * on-chain and can sign & broadcast its native IBC `MsgTransfer` to `earth-4`.
  */
 export async function maybeSponsorInjectiveGasDust(params: {
@@ -322,6 +337,9 @@ function readVarint(buf: Uint8Array, offset: number): { value: bigint; next: num
   let pos = offset;
   while (pos < buf.length && shift <= 63n) {
     const byte = buf[pos++]!;
+    if (shift === 63n && (byte & 0xfe) !== 0) {
+      throw new SignedTxValidationError('Overflowing protobuf varint in signed IBC transaction');
+    }
     result |= BigInt(byte & 0x7f) << shift;
     if ((byte & 0x80) === 0) {
       return { value: result, next: pos };
@@ -340,27 +358,32 @@ function readLengthDelimited(buf: Uint8Array, offset: number): { bytes: Uint8Arr
   return { bytes: buf.subarray(next, next + len), next: next + len };
 }
 
-function parseProtoFields(buf: Uint8Array): Map<number, Uint8Array[]> {
-  const fields = new Map<number, Uint8Array[]>();
+interface ProtoEntry {
+  fieldNum: number;
+  wireType: number;
+  bytes?: Uint8Array;
+  varint?: bigint;
+}
+
+function parseProtoEntries(buf: Uint8Array): ProtoEntry[] {
+  const entries: ProtoEntry[] = [];
   let pos = 0;
   while (pos < buf.length) {
     const { value: tag, next } = readVarint(buf, pos);
     const fieldNum = Number(tag >> 3n);
     const wireType = Number(tag & 7n);
+    if (!Number.isSafeInteger(fieldNum) || fieldNum <= 0) {
+      throw new SignedTxValidationError('Invalid protobuf field number in signed IBC transaction');
+    }
     pos = next;
     if (wireType === 0) {
       const v = readVarint(buf, pos);
+      entries.push({ fieldNum, wireType, varint: v.value });
       pos = v.next;
     } else if (wireType === 2) {
       const ld = readLengthDelimited(buf, pos);
-      const arr = fields.get(fieldNum) ?? [];
-      arr.push(ld.bytes);
-      fields.set(fieldNum, arr);
+      entries.push({ fieldNum, wireType, bytes: ld.bytes });
       pos = ld.next;
-    } else if (wireType === 1) {
-      pos += 8;
-    } else if (wireType === 5) {
-      pos += 4;
     } else {
       throw new SignedTxValidationError('Unsupported protobuf wire type in signed IBC transaction');
     }
@@ -368,7 +391,46 @@ function parseProtoFields(buf: Uint8Array): Map<number, Uint8Array[]> {
       throw new SignedTxValidationError('Truncated protobuf payload in signed IBC transaction');
     }
   }
-  return fields;
+  return entries;
+}
+
+/**
+ * Validates that every protobuf field in `entries` conforms to `schema`
+ * (`fieldNum -> { wireType, min, max }`), rejecting unknown tags, wrong wire
+ * types, and duplicate singular fields (closing first-wins vs last-wins parsing differentials).
+ */
+function validateProtoSchema(
+  entries: ProtoEntry[],
+  schema: Record<number, { wireType: 0 | 2; min: number; max: number }>,
+  label: string,
+): Map<number, ProtoEntry[]> {
+  const grouped = new Map<number, ProtoEntry[]>();
+  for (const entry of entries) {
+    const spec = schema[entry.fieldNum];
+    if (!spec) {
+      throw new SignedTxValidationError(
+        `Unexpected protobuf field ${entry.fieldNum} in ${label}`,
+      );
+    }
+    if (entry.wireType !== spec.wireType) {
+      throw new SignedTxValidationError(
+        `Unexpected wire type ${entry.wireType} for field ${entry.fieldNum} in ${label}`,
+      );
+    }
+    const list = grouped.get(entry.fieldNum) ?? [];
+    list.push(entry);
+    grouped.set(entry.fieldNum, list);
+  }
+  for (const [fieldStr, spec] of Object.entries(schema)) {
+    const fieldNum = Number(fieldStr);
+    const count = grouped.get(fieldNum)?.length ?? 0;
+    if (count < spec.min || count > spec.max) {
+      throw new SignedTxValidationError(
+        `Invalid occurrence count (${count}) for field ${fieldNum} in ${label}`,
+      );
+    }
+  }
+  return grouped;
 }
 
 function decodeBase64(b64: string): Uint8Array {
@@ -394,8 +456,9 @@ function decodeBase64(b64: string): Uint8Array {
 
 /**
  * Strictly validates that the user-signed `TxRaw` contains exactly one
- * `/ibc.applications.transfer.v1.MsgTransfer` moving `INJECTIVE_USDC_DENOM`
- * from the order's `inj1...` address over `channel-517` to the order's `earth1...` address.
+ * `/ibc.applications.transfer.v1.MsgTransfer` moving `expectedDenom`
+ * from `expectedSender` over `expectedChannel` to `expectedReceiver`,
+ * with zero duplicate singular fields, extension options, or unknown tags.
  */
 export function verifySignedInjectiveIbcTx(params: {
   signedTxBytesBase64: string;
@@ -403,37 +466,146 @@ export function verifySignedInjectiveIbcTx(params: {
   expectedReceiver: string;
   expectedChannel: string;
   expectedDenom: string;
+  nowMs?: number;
 }): { tokenAmount: bigint } {
   const rawBytes = decodeBase64(params.signedTxBytesBase64);
-  const decoder = new TextDecoder();
+  const decoder = new TextDecoder('utf-8', { fatal: true });
 
-  const txRawFields = parseProtoFields(rawBytes);
-  const bodyBytes = txRawFields.get(1)?.[0];
-  const authInfoBytes = txRawFields.get(2)?.[0];
-  const signatures = txRawFields.get(3) ?? [];
-  if (!bodyBytes || !authInfoBytes || signatures.length !== 1 || signatures[0]!.length !== 64) {
-    throw new SignedTxValidationError('Signed IBC TxRaw must contain body, authInfo, and one 64-byte signature');
+  const txRaw = validateProtoSchema(
+    parseProtoEntries(rawBytes),
+    {
+      1: { wireType: 2, min: 1, max: 1 }, // body_bytes
+      2: { wireType: 2, min: 1, max: 1 }, // auth_info_bytes
+      3: { wireType: 2, min: 1, max: 1 }, // signatures (exactly 1 signer)
+    },
+    'TxRaw',
+  );
+  const bodyBytes = txRaw.get(1)![0]!.bytes!;
+  const authInfoBytes = txRaw.get(2)![0]!.bytes!;
+  const sigBytes = txRaw.get(3)![0]!.bytes!;
+  // Injective ethsecp256k1 accepts 64-byte [R||S] and 65-byte recoverable [R||S||V] signatures.
+  if (sigBytes.length !== 64 && sigBytes.length !== 65) {
+    throw new SignedTxValidationError(
+      'Signed IBC TxRaw must contain one 64- or 65-byte ethsecp256k1 signature',
+    );
   }
 
-  const txBodyFields = parseProtoFields(bodyBytes);
-  const msgs = txBodyFields.get(1) ?? [];
-  if (msgs.length !== 1) {
-    throw new SignedTxValidationError('Signed IBC tx must contain exactly one message');
+  // Strictly validate AuthInfo: single SignerInfo, Fee with no payer/granter, and no Tip.
+  const authInfo = validateProtoSchema(
+    parseProtoEntries(authInfoBytes),
+    {
+      1: { wireType: 2, min: 1, max: 1 }, // signer_infos (exactly 1)
+      2: { wireType: 2, min: 1, max: 1 }, // fee
+    },
+    'AuthInfo',
+  );
+  validateProtoSchema(
+    parseProtoEntries(authInfo.get(1)![0]!.bytes!),
+    {
+      1: { wireType: 2, min: 0, max: 1 }, // public_key
+      2: { wireType: 2, min: 1, max: 1 }, // mode_info
+      3: { wireType: 0, min: 0, max: 1 }, // sequence
+    },
+    'SignerInfo',
+  );
+  const feeMsg = validateProtoSchema(
+    parseProtoEntries(authInfo.get(2)![0]!.bytes!),
+    {
+      1: { wireType: 2, min: 0, max: 4 }, // amount (repeated Coin)
+      2: { wireType: 0, min: 1, max: 1 }, // gas_limit (required >= MIN_IBC_GAS_LIMIT)
+    },
+    'Fee',
+  );
+  const gasLimit = feeMsg.get(2)![0]!.varint!;
+  if (gasLimit < MIN_IBC_GAS_LIMIT) {
+    throw new SignedTxValidationError(
+      `Signed IBC tx gas_limit (${gasLimit.toString()}) is below required minimum (${MIN_IBC_GAS_LIMIT.toString()})`,
+    );
   }
 
-  const anyFields = parseProtoFields(msgs[0]!);
-  const typeUrl = anyFields.get(1)?.[0] ? decoder.decode(anyFields.get(1)![0]) : '';
-  const msgValue = anyFields.get(2)?.[0];
-  if (typeUrl !== '/ibc.applications.transfer.v1.MsgTransfer' || !msgValue) {
+  // Explicitly disallow TxBody extension_options (1023), non_critical_extension_options (2047), and unknown fields.
+  const txBody = validateProtoSchema(
+    parseProtoEntries(bodyBytes),
+    {
+      1: { wireType: 2, min: 1, max: 1 }, // messages (exactly 1)
+      2: { wireType: 2, min: 0, max: 1 }, // memo
+      3: { wireType: 0, min: 0, max: 1 }, // timeout_height
+    },
+    'TxBody',
+  );
+  const anyBytes = txBody.get(1)![0]!.bytes!;
+
+  const anyMsg = validateProtoSchema(
+    parseProtoEntries(anyBytes),
+    {
+      1: { wireType: 2, min: 1, max: 1 }, // type_url
+      2: { wireType: 2, min: 1, max: 1 }, // value
+    },
+    'Any',
+  );
+  let typeUrl: string;
+  try {
+    typeUrl = decoder.decode(anyMsg.get(1)![0]!.bytes!);
+  } catch {
+    throw new SignedTxValidationError('Malformed UTF-8 in Any.type_url');
+  }
+  const msgValue = anyMsg.get(2)![0]!.bytes!;
+  if (typeUrl !== '/ibc.applications.transfer.v1.MsgTransfer') {
     throw new SignedTxValidationError('Signed IBC tx message must be /ibc.applications.transfer.v1.MsgTransfer');
   }
 
-  const msgFields = parseProtoFields(msgValue);
-  const sourcePort = msgFields.get(1)?.[0] ? decoder.decode(msgFields.get(1)![0]) : '';
-  const sourceChannel = msgFields.get(2)?.[0] ? decoder.decode(msgFields.get(2)![0]) : '';
-  const tokenBytes = msgFields.get(3)?.[0];
-  const sender = msgFields.get(4)?.[0] ? decoder.decode(msgFields.get(4)![0]) : '';
-  const receiver = msgFields.get(5)?.[0] ? decoder.decode(msgFields.get(5)![0]) : '';
+  const msg = validateProtoSchema(
+    parseProtoEntries(msgValue),
+    {
+      1: { wireType: 2, min: 1, max: 1 }, // source_port
+      2: { wireType: 2, min: 1, max: 1 }, // source_channel
+      3: { wireType: 2, min: 1, max: 1 }, // token (Coin)
+      4: { wireType: 2, min: 1, max: 1 }, // sender
+      5: { wireType: 2, min: 1, max: 1 }, // receiver
+      6: { wireType: 2, min: 0, max: 1 }, // timeout_height
+      7: { wireType: 0, min: 1, max: 1 }, // timeout_timestamp (must be >= now + 60s)
+      8: { wireType: 2, min: 0, max: 1 }, // memo (must be empty; blocks PFM/IBC Hooks)
+    },
+    'MsgTransfer',
+  );
+  const timeoutHeightBytes = msg.get(6)?.[0]?.bytes;
+  if (timeoutHeightBytes && timeoutHeightBytes.length > 0) {
+    const height = validateProtoSchema(
+      parseProtoEntries(timeoutHeightBytes),
+      {
+        1: { wireType: 0, min: 0, max: 1 }, // revision_number
+        2: { wireType: 0, min: 0, max: 1 }, // revision_height
+      },
+      'Height',
+    );
+    const revNum = height.get(1)?.[0]?.varint ?? 0n;
+    const revHeight = height.get(2)?.[0]?.varint ?? 0n;
+    if (revNum !== 0n || revHeight !== 0n) {
+      throw new SignedTxValidationError('Signed IBC MsgTransfer timeout_height must be unset/zero');
+    }
+  }
+  const timeoutTimestamp = msg.get(7)![0]!.varint!;
+  const minTimeoutNs = BigInt(params.nowMs ?? Date.now()) * 1_000_000n + MIN_IBC_TIMEOUT_LEAD_NS;
+  if (timeoutTimestamp <= minTimeoutNs) {
+    throw new SignedTxValidationError('Signed IBC MsgTransfer timeout_timestamp is expired or too soon');
+  }
+  const msgMemoBytes = msg.get(8)?.[0]?.bytes;
+  if (msgMemoBytes && msgMemoBytes.length > 0) {
+    throw new SignedTxValidationError('Signed IBC MsgTransfer memo must be empty');
+  }
+  let sourcePort: string;
+  let sourceChannel: string;
+  let sender: string;
+  let receiver: string;
+  try {
+    sourcePort = decoder.decode(msg.get(1)![0]!.bytes!);
+    sourceChannel = decoder.decode(msg.get(2)![0]!.bytes!);
+    sender = decoder.decode(msg.get(4)![0]!.bytes!);
+    receiver = decoder.decode(msg.get(5)![0]!.bytes!);
+  } catch {
+    throw new SignedTxValidationError('Malformed UTF-8 in MsgTransfer fields');
+  }
+  const tokenBytes = msg.get(3)![0]!.bytes!;
 
   if (sourcePort !== 'transfer' || sourceChannel !== params.expectedChannel) {
     throw new SignedTxValidationError('Signed IBC tx uses unexpected port or channel');
@@ -441,19 +613,29 @@ export function verifySignedInjectiveIbcTx(params: {
   if (sender !== params.expectedSender || receiver !== params.expectedReceiver) {
     throw new SignedTxValidationError('Signed IBC tx sender or receiver does not match order');
   }
-  if (!tokenBytes) {
-    throw new SignedTxValidationError('Signed IBC tx missing token coin');
-  }
 
-  const coinFields = parseProtoFields(tokenBytes);
-  const denom = coinFields.get(1)?.[0] ? decoder.decode(coinFields.get(1)![0]) : '';
-  const amountStr = coinFields.get(2)?.[0] ? decoder.decode(coinFields.get(2)![0]) : '';
+  const coin = validateProtoSchema(
+    parseProtoEntries(tokenBytes),
+    {
+      1: { wireType: 2, min: 1, max: 1 }, // denom
+      2: { wireType: 2, min: 1, max: 1 }, // amount
+    },
+    'Coin',
+  );
+  let denom: string;
+  let amountStr: string;
+  try {
+    denom = decoder.decode(coin.get(1)![0]!.bytes!);
+    amountStr = decoder.decode(coin.get(2)![0]!.bytes!);
+  } catch {
+    throw new SignedTxValidationError('Malformed UTF-8 in Coin fields');
+  }
   if (denom !== params.expectedDenom || !/^\d+$/.test(amountStr)) {
     throw new SignedTxValidationError('Signed IBC tx token denom or amount is invalid');
   }
   const tokenAmount = BigInt(amountStr);
-  if (tokenAmount <= 0n) {
-    throw new SignedTxValidationError('Signed IBC tx amount must be positive');
+  if (tokenAmount < MIN_IBC_USDC_BASE_UNITS) {
+    throw new SignedTxValidationError('Signed IBC tx amount must be at least $1.00 USDC');
   }
   return { tokenAmount };
 }
@@ -467,14 +649,16 @@ export async function broadcastSignedInjectiveIbcTx(params: {
   expectedReceiver: string;
   env: OnrampEnv;
   fetcher?: typeof fetch;
+  nowMs?: number;
 }): Promise<{ txHash: string; tokenAmount: bigint }> {
-  const { signedTxBytesBase64, expectedSender, expectedReceiver, env, fetcher = fetch } = params;
+  const { signedTxBytesBase64, expectedSender, expectedReceiver, env, fetcher = fetch, nowMs } = params;
   const { tokenAmount } = verifySignedInjectiveIbcTx({
     signedTxBytesBase64,
     expectedSender,
     expectedReceiver,
     expectedChannel: injectiveChannelToEarth(env),
     expectedDenom: injectiveUsdcBankDenom(env),
+    nowMs,
   });
 
   const res = await fetcher(`${injectiveLcdUrl(env)}/cosmos/tx/v1beta1/txs`, {

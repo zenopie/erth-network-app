@@ -1,6 +1,7 @@
 import { bech32 } from '@scure/base';
 import { maybeGrantFirstTimeEarthGas } from './feegrant';
 import {
+  BridgeConfigError,
   SignedTxValidationError,
   broadcastSignedInjectiveIbcTx,
   buildUnsignedInjectiveIbcForUser,
@@ -29,6 +30,7 @@ const INJECTIVE_CHAIN_ID = 'injective-1';
 const MAX_USD_AMOUNT = 10_000;
 const MAX_REQUEST_BYTES = 16_384;
 const DEFAULT_MAX_DAILY_GAS_SPONSORS = 100;
+const INJECTIVE_SPONSOR_COOLDOWN_SECONDS = 86_400; // At most 1 INJ dust drip per address per 24h
 
 const EVM_ADDRESS_PATTERN = /^0x[0-9a-fA-F]{40}$/;
 const ORDER_ID_PATTERN =
@@ -169,6 +171,91 @@ function toCheckoutSession(order: OnrampOrderRecord): CheckoutResponse {
   };
 }
 
+async function maybeSponsorEarthFeeGrantAfterCommittedIbc(params: {
+  order: OnrampOrderRecord;
+  store: OnrampStore;
+  env: OnrampEnv;
+  fetcher: typeof fetch;
+  nowMs: number;
+}): Promise<boolean> {
+  const { order, store, env, fetcher, nowMs } = params;
+  const dailyCap = maxDailyGasSponsors(env);
+  if (dailyCap <= 0 || order.feeGrantStatus === 'granted' || order.feeGrantResolved) {
+    return false;
+  }
+  const utcDay = utcDayString(nowMs);
+  const leaseId = crypto.randomUUID();
+  const earthReserved = await store
+    .tryReserveSponsorSlot({
+      kind: 'earth',
+      address: order.earthAddress,
+      orderId: order.orderId,
+      leaseId,
+      utcDay,
+      dailyCap,
+      oncePerAddress: true,
+    })
+    .catch(() => false);
+  if (!earthReserved) {
+    return false;
+  }
+  let broadcastSent = false;
+  let updated = false;
+  try {
+    const grant = await maybeGrantFirstTimeEarthGas({
+      earthAddress: order.earthAddress,
+      earthChainId: order.earthChainId,
+      env,
+      fetcher,
+    });
+    const prevStatus = order.feeGrantStatus;
+    const prevTxHash = order.feeGrantTxHash;
+    const prevResolved = Boolean(order.feeGrantResolved);
+    order.feeGrantStatus = grant.status;
+    order.feeGrantTxHash = grant.txHash;
+    if (
+      grant.status === 'granted' ||
+      grant.status === 'skipped' ||
+      grant.status === 'pending_stub'
+    ) {
+      order.feeGrantResolved = true;
+    }
+    updated =
+      order.feeGrantStatus !== prevStatus ||
+      order.feeGrantTxHash !== prevTxHash ||
+      Boolean(order.feeGrantResolved) !== prevResolved;
+    if (grant.status === 'granted') {
+      broadcastSent = true;
+      await store
+        .commitSponsorSlot({
+          kind: 'earth',
+          address: order.earthAddress,
+          orderId: order.orderId,
+          leaseId,
+          utcDay,
+        })
+        .catch((commitErr) => {
+          console.warn(
+            '[ibc-bridge] Earth sponsor slot commit failed after broadcast:',
+            commitErr instanceof Error ? commitErr.name : String(commitErr),
+          );
+        });
+    }
+  } catch (grantErr) {
+    console.warn(
+      '[ibc-bridge] Earth x/feegrant sponsor failed after committed IBC tx:',
+      grantErr instanceof Error ? grantErr.name : String(grantErr),
+    );
+  } finally {
+    if (!broadcastSent) {
+      await store
+        .releaseSponsorSlot('earth', order.earthAddress, order.orderId, leaseId)
+        .catch(() => {});
+    }
+  }
+  return updated;
+}
+
 /**
  * Refreshes an in-flight Injective -> Earth IBC transfer by checking both the
  * Earth Network canonical IBC USDC balance delta and the Injective tx receipt.
@@ -203,21 +290,37 @@ async function refreshOrderProgress(
           'The Injective → Earth IBC transaction failed on-chain. Your USDC.inj remains in your Injective wallet.';
         order.updatedAt = new Date(nowMs).toISOString();
         await store.putOrder(order);
-      } else if (arrivedDelta > 0n && (expectedIbcUnits === 0n || arrivedDelta >= expectedIbcUnits)) {
-        order.status = 'complete';
-        order.bridgeState = 'IBC_COMPLETED_SUCCESS';
-        order.bridgeTransfers = [
-          {
-            kind: 'ibc',
-            fromChainId: INJECTIVE_CHAIN_ID,
-            toChainId: order.earthChainId,
-            state: 'TRANSFER_SUCCESS',
-            sendTxHash: order.ibcTxHash,
-            receiveTxHash: null,
-          },
-        ];
-        order.updatedAt = new Date(nowMs).toISOString();
-        await store.putOrder(order);
+      } else {
+        let dirty = false;
+        if (injTxOutcome === 'committed') {
+          const granted = await maybeSponsorEarthFeeGrantAfterCommittedIbc({
+            order,
+            store,
+            env,
+            fetcher,
+            nowMs,
+          });
+          if (granted) dirty = true;
+        }
+        if (arrivedDelta > 0n && (expectedIbcUnits === 0n || arrivedDelta >= expectedIbcUnits)) {
+          order.status = 'complete';
+          order.bridgeState = 'IBC_COMPLETED_SUCCESS';
+          order.bridgeTransfers = [
+            {
+              kind: 'ibc',
+              fromChainId: INJECTIVE_CHAIN_ID,
+              toChainId: order.earthChainId,
+              state: 'TRANSFER_SUCCESS',
+              sendTxHash: order.ibcTxHash,
+              receiveTxHash: null,
+            },
+          ];
+          dirty = true;
+        }
+        if (dirty) {
+          order.updatedAt = new Date(nowMs).toISOString();
+          await store.putOrder(order);
+        }
       }
     } catch (err) {
       console.warn('[ibc-bridge] Earth IBC finality poll failed:', err instanceof Error ? err.name : String(err));
@@ -232,7 +335,7 @@ async function handleGetOrderStatus(
   env: OnrampEnv,
   deps: OnrampRouteDependencies,
 ): Promise<Response> {
-  const store = deps.store ?? createOnrampStore(env.ONRAMP_ORDERS);
+  const store = deps.store ?? createOnrampStore(env.ONRAMP_ORDERS, env.ONRAMP_SPONSOR_GUARD);
   const order = await store.getOrder(orderId);
   if (!order) {
     return errorResponse(404, 'ORDER_NOT_FOUND', `Bridge order "${orderId}" was not found.`);
@@ -268,7 +371,7 @@ async function handleRecoverSession(
     );
   }
 
-  const store = deps.store ?? createOnrampStore(env.ONRAMP_ORDERS);
+  const store = deps.store ?? createOnrampStore(env.ONRAMP_ORDERS, env.ONRAMP_SPONSOR_GUARD);
   const fetcher = deps.fetcher ?? fetch;
   const orderIds = await store.listWalletOrderIds(earthAddress, baseAddress);
 
@@ -351,6 +454,16 @@ async function handleStartInjectiveIbcBridge(
     );
   }
 
+  let ibcChannel: string;
+  try {
+    ibcChannel = injectiveChannelToEarth(env);
+  } catch (err) {
+    if (err instanceof BridgeConfigError) {
+      return errorResponse(503, 'BRIDGE_CHANNEL_UNCONFIGURED', err.message);
+    }
+    throw err;
+  }
+
   const fetcher = deps.fetcher ?? fetch;
   let currentInjBalance = 0n;
   try {
@@ -374,7 +487,7 @@ async function handleStartInjectiveIbcBridge(
     );
   }
 
-  const store = deps.store ?? createOnrampStore(env.ONRAMP_ORDERS);
+  const store = deps.store ?? createOnrampStore(env.ONRAMP_ORDERS, env.ONRAMP_SPONSOR_GUARD);
   const maxBridgeUnits = BigInt(MAX_USD_AMOUNT) * 1_000_000n;
   const bridgeUnits = currentInjBalance > maxBridgeUnits ? maxBridgeUnits : currentInjBalance;
   const bridgeAmountUsd = formatUsdcUnits(bridgeUnits);
@@ -420,7 +533,7 @@ async function handleStartInjectiveIbcBridge(
       estimatedAmountOut: bridgeUnits.toString(),
       txCount: 1,
       executionState: 'awaiting_user_signature',
-      note: `Direct Injective → Earth IBC transfer over ${injectiveChannelToEarth(env)}.`,
+      note: `Direct Injective → Earth IBC transfer over ${ibcChannel}.`,
     },
     ibcTxHash: null,
     ibcSentAmountUnits: null,
@@ -433,57 +546,64 @@ async function handleStartInjectiveIbcBridge(
     updatedAt: nowIso,
   };
 
-  // Always top up Injective INJ dust (~0.0008 INJ) whenever a wallet holding
+  // Sponsor one-time Injective INJ dust (~0.0008 INJ) whenever a wallet holding
   // >= $1.00 canonical USDC.inj is low on INJ gas (< 0.0003 INJ), guarded by an
-  // atomic per-address lease and the daily sponsor cap. Earth x/feegrant remains
-  // once-per-address since one allowance covers multiple Earth transactions.
+  // atomic DO sponsor slot (global daily cap + 24h per-address cooldown + broadcast serialization).
+  // Earth x/feegrant is deferred until `handleSubmitSignedIbc` broadcasts a verified
+  // user-signed IBC MsgTransfer to `earthAddress`, preventing unauthenticated feegrant drains.
   const utcDay = utcDayString(nowMs);
   const dailyCap = maxDailyGasSponsors(env);
   if (dailyCap > 0) {
-    const [injToday, earthAlready, earthToday] = await Promise.all([
-      store.getDailySponsorCount('injective', utcDay),
-      store.hasSponsoredAddress('earth', earthAddress),
-      store.getDailySponsorCount('earth', utcDay),
-    ]);
-
-    if (injToday < dailyCap) {
-      const acquired = await store.tryAcquireSponsorLease('injective', baseAddress, orderId);
-      if (acquired) {
-        try {
-          const drip = await maybeSponsorInjectiveGasDust({
-            userBaseAddress: baseAddress,
-            env,
-            fetcher,
-          });
-          record.injectiveGasSponsorStatus = drip.status;
-          record.injectiveGasSponsorTxHash = drip.txHash;
-          if (drip.status === 'granted') {
-            await store.incrementDailySponsorCount('injective', utcDay);
-          }
-        } finally {
-          await store.releaseSponsorLease('injective', baseAddress).catch(() => {});
+    const injLeaseId = crypto.randomUUID();
+    const injReserved = await store
+      .tryReserveSponsorSlot({
+        kind: 'injective',
+        address: baseAddress,
+        orderId,
+        leaseId: injLeaseId,
+        utcDay,
+        dailyCap,
+        oncePerAddress: false,
+        cooldownSeconds: INJECTIVE_SPONSOR_COOLDOWN_SECONDS,
+      })
+      .catch(() => false);
+    if (injReserved) {
+      let broadcastSent = false;
+      try {
+        const drip = await maybeSponsorInjectiveGasDust({
+          userBaseAddress: baseAddress,
+          env,
+          fetcher,
+        });
+        record.injectiveGasSponsorStatus = drip.status;
+        record.injectiveGasSponsorTxHash = drip.txHash;
+        if (drip.status === 'granted') {
+          broadcastSent = true;
+          await store
+            .commitSponsorSlot({
+              kind: 'injective',
+              address: baseAddress,
+              orderId,
+              leaseId: injLeaseId,
+              utcDay,
+            })
+            .catch((commitErr) => {
+              console.warn(
+                '[ibc-bridge] Injective sponsor slot commit failed after broadcast:',
+                commitErr instanceof Error ? commitErr.name : String(commitErr),
+              );
+            });
         }
-      }
-    }
-
-    if (!earthAlready && earthToday < dailyCap) {
-      const acquired = await store.tryAcquireSponsorLease('earth', earthAddress, orderId);
-      if (acquired) {
-        try {
-          const grant = await maybeGrantFirstTimeEarthGas({
-            earthAddress,
-            earthChainId,
-            env,
-            fetcher,
-          });
-          record.feeGrantStatus = grant.status;
-          record.feeGrantTxHash = grant.txHash;
-          if (grant.status === 'granted') {
-            await store.markSponsoredAddress('earth', earthAddress, orderId);
-            await store.incrementDailySponsorCount('earth', utcDay);
-          }
-        } finally {
-          await store.releaseSponsorLease('earth', earthAddress).catch(() => {});
+      } catch (dripErr) {
+        console.warn(
+          '[ibc-bridge] Injective gas dust sponsor failed:',
+          dripErr instanceof Error ? dripErr.name : String(dripErr),
+        );
+      } finally {
+        if (!broadcastSent) {
+          await store
+            .releaseSponsorSlot('injective', baseAddress, orderId, injLeaseId)
+            .catch(() => {});
         }
       }
     }
@@ -502,7 +622,7 @@ async function handlePrepareIbc(
   env: OnrampEnv,
   deps: OnrampRouteDependencies,
 ): Promise<Response> {
-  const store = deps.store ?? createOnrampStore(env.ONRAMP_ORDERS);
+  const store = deps.store ?? createOnrampStore(env.ONRAMP_ORDERS, env.ONRAMP_SPONSOR_GUARD);
   const order = await store.getOrder(orderId);
   if (!order) {
     return errorResponse(404, 'ORDER_NOT_FOUND', `Bridge order "${orderId}" was not found.`);
@@ -530,6 +650,9 @@ async function handlePrepareIbc(
     });
     return jsonResponse(prepared, 200);
   } catch (err) {
+    if (err instanceof BridgeConfigError) {
+      return errorResponse(503, 'BRIDGE_CHANNEL_UNCONFIGURED', err.message);
+    }
     console.warn('[ibc-bridge] prepare-ibc failed:', err instanceof Error ? err.name : String(err));
     return errorResponse(
       502,
@@ -549,7 +672,7 @@ async function handleSubmitSignedIbc(
   if (parsed instanceof Response) {
     return parsed;
   }
-  const store = deps.store ?? createOnrampStore(env.ONRAMP_ORDERS);
+  const store = deps.store ?? createOnrampStore(env.ONRAMP_ORDERS, env.ONRAMP_SPONSOR_GUARD);
   const order = await store.getOrder(orderId);
   if (!order) {
     return errorResponse(404, 'ORDER_NOT_FOUND', `Bridge order "${orderId}" was not found.`);
@@ -585,15 +708,17 @@ async function handleSubmitSignedIbc(
   }
 
   try {
+    const nowMs = deps.nowMs?.() ?? Date.now();
     const { txHash, tokenAmount } = await broadcastSignedInjectiveIbcTx({
       signedTxBytesBase64: parsed.signedTxBytesBase64,
       expectedSender,
       expectedReceiver: order.earthAddress,
       env,
       fetcher,
+      nowMs,
     });
 
-    const nowIso = new Date(deps.nowMs?.() ?? Date.now()).toISOString();
+    const nowIso = new Date(nowMs).toISOString();
     order.status = 'bridging_to_earth';
     order.ibcTxHash = txHash;
     order.ibcSentAmountUnits = tokenAmount.toString();
@@ -612,10 +737,45 @@ async function handleSubmitSignedIbc(
     order.errorCode = null;
     order.errorMessage = null;
     order.updatedAt = nowIso;
+
+    // Wait briefly for Injective DeliverTx finality (~0.65s blocks) before granting
+    // Earth x/feegrant so CheckTx-only / DeliverTx-reverting txs cannot farm feegrants.
+    // If still pending after ~3.5s, `refreshOrderProgress` grants it once committed.
+    let injOutcome: 'pending' | 'committed' | 'failed' = 'pending';
+    for (let attempt = 0; attempt < 5; attempt++) {
+      if (attempt > 0) {
+        await new Promise((resolve) => setTimeout(resolve, 700));
+      }
+      injOutcome = await checkInjectiveTxOutcome({ txHash, env, fetcher }).catch(
+        () => 'pending' as const,
+      );
+      if (injOutcome !== 'pending') break;
+    }
+
+    if (injOutcome === 'failed') {
+      order.status = 'failed';
+      order.bridgeState = 'IBC_TX_FAILED';
+      order.errorCode = 'IBC_TX_FAILED';
+      order.errorMessage =
+        'The Injective → Earth IBC transaction failed on-chain. Your USDC.inj remains in your Injective wallet.';
+      order.updatedAt = new Date(deps.nowMs?.() ?? Date.now()).toISOString();
+    } else if (injOutcome === 'committed') {
+      await maybeSponsorEarthFeeGrantAfterCommittedIbc({
+        order,
+        store,
+        env,
+        fetcher,
+        nowMs,
+      });
+    }
+
     await store.putOrder(order);
 
     return jsonResponse(toPublicOrderView(order), 200);
   } catch (err) {
+    if (err instanceof BridgeConfigError) {
+      return errorResponse(503, 'BRIDGE_CHANNEL_UNCONFIGURED', err.message);
+    }
     if (err instanceof SignedTxValidationError) {
       return errorResponse(400, 'INVALID_SIGNED_IBC_TX', err.message);
     }
