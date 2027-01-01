@@ -19,14 +19,14 @@ RUN npm run build
 
 # The App Link / universal link files must ship (public/.well-known is copied
 # by vite as-is); fail the image rather than deploy without them.
-RUN test -s build/.well-known/assetlinks.json && test -s build/.well-known/apple-app-site-association
+RUN test -s build/client/.well-known/assetlinks.json && test -s build/client/.well-known/apple-app-site-association
 
 # Production stage: nginx 1.31.6 (the nginx:alpine tag as of 2026-10-03),
 # pinned by digest so a rebuild cannot ship a different server.
 FROM nginx:1.31.6-alpine3.24@sha256:df221db836e1754089190208cee7eeda94f233197056426eda74a43ab1abeac2
 
 # Copy built app from build stage
-COPY --from=build /app/build /usr/share/nginx/html
+COPY --from=build /app/build/client /usr/share/nginx/html
 
 # Copy nginx configuration. security-headers.conf is included by every location
 # block in nginx.conf — without it nginx fails to start rather than serving
